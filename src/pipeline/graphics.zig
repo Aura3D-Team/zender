@@ -15,6 +15,11 @@
 //! Watch out
 //! - Create pipelines at load time. On WebGPU use the asynchronous creation functions, so the first frame does not freeze.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `createPipeline(PipelineDesc)` and `drawPipeline` in `GpuDraw.cpp`. Each pipeline is built per pass format on
+//!   first use (`_variant`). Engine pipelines and custom ones share the same find/build/reload logic,
+//!   `gpu::EnginePipelines`, which is also what shader hot reload goes through.
+//!
 //! Links
 //! - WebGPU render pipelines: https://www.w3.org/TR/webgpu/#render-pipeline
 //! - WebGPU coordinate systems: https://www.w3.org/TR/webgpu/#coordinate-systems

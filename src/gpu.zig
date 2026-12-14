@@ -23,6 +23,17 @@
 //! - Keep one `switch` at the top of the app, over an enum of the compiled backends. With `inline else` each branch
 //!   starts the whole app with its own `Gpu(...)` type. Everything below stays static.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `engine/include/aura/Renderer/Gpu/GpuRenderer.h` (the half of `IRenderer` that talks to the GPU) over
+//!   `engine/include/aura/Renderer/Gpu/GpuBackend.h` (`IGpuBackend`, with `VulkanBackend` and `WebGpuBackend` behind
+//!   virtual calls). `RendererFactory` tries Vulkan, then WebGPU, then software.
+//! - `GpuRenderer` keeps a state machine, Closed -> Idle -> Recording -> InPass, and every call checks it. 0.13 fixed
+//!   three calls that ignored it: `createMaterial` before `initialize`, `resizeRenderTarget` in the middle of a frame,
+//!   and window rebuilds while recording. Encode the states as types (an `Encoder` exists only during a frame) so these
+//!   become compile errors instead of checks.
+//! - Errors: since 1.0 every create returns an invalid handle and logs. In Zig, return an error union instead and let
+//!   the caller decide.
+//!
 //! Tools
 //! - NoGraphicsAPI (MIT, C++) and its Zig 0.17 port are the closest designs to the modern tier. Compare names and signatures
 //!   before fixing yours. https://github.com/sebbbi/NoGraphicsAPI https://github.com/traeak/zig-nographicsapi

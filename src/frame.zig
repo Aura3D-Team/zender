@@ -15,6 +15,11 @@
 //! - Count frames with a `u64` that never wraps.
 //! - `deinit` must first wait for the GPU, then run all pending deletions, in that order.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `renderer.frames_in_flight` (default 2, Vulkan only) sets how far the CPU runs ahead; Vulkan waits on its timeline
+//!   value, and WebGPU leaves pacing to the library. Deferred deletion did not exist before 1.0 because nothing could
+//!   be destroyed; 1.0 adds it on the timeline, as described above.
+//!
 //! Tools
 //! - std: `std.Deque` of `{ frame, resource }` for deferred destruction. The oldest is always at the front.
 //!

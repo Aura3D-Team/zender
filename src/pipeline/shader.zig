@@ -16,6 +16,10 @@
 //! - zender does not check that a shader's root struct matches the Zig struct. Declare the struct once per technique, next
 //!   to its shader, and check its size at comptime.
 //!
+//! In Aura3D (C++ 0.13)
+//! - Aura3D: one WGSL source per shader (`engine/shaders/`), naga to SPIR-V at build time, embedded as headers. Apps
+//!   compile their own WGSL the same way with `aura_add_shaders()`.
+//!
 //! Tools
 //! - `slangc` as a build step. zslang (Zig 0.17, work in progress) packages it with bindings for hot reload.
 //!   https://github.com/zig-gamedev/zslang

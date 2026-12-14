@@ -15,6 +15,12 @@
 //!   nobody reads later. On mobile and Apple GPUs this decides performance.
 //! - Sort draws by pipeline. Everything else is cheap on the modern tier.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `beginRenderPass(target)` / `endRenderPass()` in `GpuRenderer.cpp`. An acquired window image that no pass drew
+//!   into is still cleared before presenting, because it is shown whatever it holds.
+//! - Draw order inside one draw call is defined (instances in order), so `drawMeshes` merges consecutive items with the
+//!   same mesh and material into one instanced draw.
+//!
 //! Links
 //! - WebGPU render passes: https://www.w3.org/TR/webgpu/#render-passes
 //! - Vulkan dynamic rendering: https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_dynamic_rendering.html

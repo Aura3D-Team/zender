@@ -9,6 +9,10 @@
 //! - Portable: WebGPU inserts that barrier itself between dispatches.
 //! - Count workgroups, not threads. Offer a helper that takes the item count and rounds up.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `IRenderer::dispatch(kernel, buffers, groups, constants)`: allowed between passes only, with at most
+//!   `kComputeConstantBytes` of constants.
+//!
 //! Tools
 //! - std: `std.math.divCeil` for the helper that rounds up.
 //!

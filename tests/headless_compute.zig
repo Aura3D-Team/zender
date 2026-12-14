@@ -8,5 +8,9 @@
 //!
 //! Skip with `error.SkipZigTest` when no adapter is found. Runs in `zig build test-gpu`.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `tests/test_gpu_backends.cpp` runs the same checks on Vulkan (validation on, with 4 worker threads and with 1) and
+//!   WebGPU, and fails if either API reported an error.
+//!
 //! Tools
 //! - Lavapipe, the Mesa CPU driver, runs both backends on machines without a GPU.

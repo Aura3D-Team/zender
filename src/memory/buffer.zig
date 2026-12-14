@@ -16,6 +16,13 @@
 //! - WGSL and scalar SPIR-V disagree about `vec3`: WGSL aligns it to 16 bytes. Use `[4]f32`, or pack by hand, and both
 //!   tiers read the same bytes.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `createBuffer`, `updateBuffer`, `readBuffer` in `GpuResources.cpp`. Since 0.13 Vulkan buffers are device-local,
+//!   `updateBuffer` records a copy into the next batch instead of waiting for the GPU, and `readBuffer` is the only
+//!   call that waits.
+//! - On the web `readBuffer` returns false: a browser cannot block. Make readback asynchronous in the API from the
+//!   start, and the web stops being a special case.
+//!
 //! Tools
 //! - std: `std.mem.sliceAsBytes` for uploads, `@offsetOf` in comptime tests of shared structs.
 //!

@@ -7,6 +7,10 @@
 //!
 //! This is the first pipeline to make work on every backend. It needs no window, no formats and no render pass.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `createCompute(ComputeDesc)` in `GpuResources.cpp`: WGSL, a buffer count, and constants in a small uniform block.
+//!   The constants block is allocated from the frame arena per dispatch.
+//!
 //! Links
 //! - WebGPU compute pipelines: https://www.w3.org/TR/webgpu/#compute-pipeline
 //! - Overridable constants: https://www.w3.org/TR/WGSL/#override-decls

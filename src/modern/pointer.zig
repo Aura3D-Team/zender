@@ -14,6 +14,10 @@
 //! - `T` must be an `extern struct`, an array or a number. Check it with `@typeInfo` and give a clear compile error.
 //! - Nothing checks these addresses at runtime. Freeing a buffer still in use loses the device. Free through `frame.zig`.
 //!
+//! In Aura3D (C++ 0.13)
+//! - Nothing in Aura3D: per-draw data reaches shaders through descriptor sets with dynamic offsets. This file is the
+//!   biggest design change of the rewrite.
+//!
 //! Tools
 //! - std: `std.meta.FieldEnum(T)` gives `field(.position)` autocomplete and a compile error on typos.
 //!

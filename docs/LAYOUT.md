@@ -170,22 +170,36 @@ Not recommended: `wgpu_native_zig` still declares Zig 0.14.
 
 ## Where the C++ code goes
 
-Old paths are relative to `engine/include/aura/` in the C++ Aura3D repository. Delete this section when the migration ends.
+Paths are relative to `engine/include/aura/` in the C++ Aura3D repository, as of 0.13. Each file in `src/` has an "In Aura3D (C++ 0.13)" note with the details and the bugs found there. Delete this section when the migration ends.
 
-| C++ | Zig |
+| C++ (0.13) | Zig |
 |---|---|
-| `Renderer/IRenderer.h`: frame loop, buffers, textures, passes | `gpu.zig`, `frame.zig`, `command/`, `memory/` |
-| `Renderer/IRenderer.h`: `drawMesh`, `setLights`, `createMaterial`, batching | the Aura3D framework |
-| `Renderer/RendererFactory.h`, `RendererChoice` | one `switch` in the app |
-| `RendererCaps`, `PipelineLimits` | `Capabilities.zig`, checked at compile time |
+| `Renderer/Gpu/GpuRenderer.h`: frame loop, state machine, buffers, textures, passes | `gpu.zig`, `frame.zig`, `command/`, `memory/` |
+| `Renderer/Gpu/GpuBackend.h` (`IGpuBackend`, about 40 virtuals) | `contract.zig`, checked at compile time |
+| `Renderer/Gpu/FrameArena.h` | `memory/upload.zig` |
+| `Renderer/Gpu/GpuTypes.h` (`GpuLimits`, `EnginePipelines`, `apiErrors()`) | `Capabilities.zig`, `pipeline/`, `profiler.zig` |
+| `Renderer/IRenderer.h`: `drawMesh`, `setLights`, `createMaterial`, `drawQuads`, batching | the Aura3D framework |
+| `Renderer/RendererFactory.h`, `RendererChoice` (Vulkan, then WebGPU, then software) | one `switch` in the app |
+| `RendererCaps` (`Renderer/RendererTypes.h`), `gpu::GpuLimits` | `Capabilities.zig` |
 | `Core/Handle.h`, `Renderer/RenderHandles.h` | `handle.zig` |
-| `Renderer/Pipeline.h`, `PipelineState.h` | `desc.zig`, `pipeline/graphics.zig` |
-| `PipelineDesc` with SPIR-V, GLSL and MSL fields | `pipeline/shader.zig`: one Slang source |
+| `Renderer/Pipeline.h`, `PipelineState.h` (WGSL sources) | `desc.zig`, `pipeline/graphics.zig` |
+| `cmake/Shaders.cmake` (WGSL -> SPIR-V with naga) | `pipeline/shader.zig`: one source, two targets |
 | `Renderer/Compute.h` | `pipeline/compute.zig`, `command/indirect.zig` |
 | `Renderer/Texture.h` | `format.zig`, `memory/texture.zig` |
-| `Core/Profiling/GpuTiming.h` | `profiler.zig` |
-| `Renderer/Vulkan/` | zvkpu |
-| `Renderer/Metal/`, `Renderer/OpenGL/` | dropped; wgpu covers macOS |
+| `Core/Profiling/GpuTiming.h`, `FrameProfiler.h` | `profiler.zig` |
+| `Renderer/Vulkan/` | zvkpu, and `backend/Zvkpu.zig` |
+| `Renderer/WebGPU/` (wgpu-native, `emdawnwebgpu` on the web) | `backend/Wgpu.zig`, `portable/` |
 | `Renderer/Software/` | dropped; `backend/Null.zig` takes over its role in tests |
+| `tests/test_gpu_renderer.cpp` (`ScriptedBackend`), `tests/StubRenderer.h` | `backend/Null.zig`, `tests/null_frame.zig` |
 
 The biggest change: `IRenderer` mixed two jobs, talking to the GPU and knowing what a mesh or a light is. zender keeps only the first one.
+
+## Lessons from Aura3D 0.13
+
+1. **Make frame states types.** Three bugs in 0.13 were calls made in the wrong state: creating a material before initializing, resizing a render target mid-frame, rebuilding the window mid-frame. An `Encoder` that exists only during a frame makes these compile errors (`gpu.zig`, `command/encoder.zig`).
+2. **A failed WebGPU create returns an object.** Wrap every create in error scopes for both OutOfMemory and Validation (`backend/Wgpu.zig`).
+3. **Callbacks may run on another thread.** The WebGPU device-lost flag raced until it became atomic (`backend/Wgpu.zig`).
+4. **Write into the arena, then draw from it.** `allocateQuads` + `drawQuads` recorded 8000 quads in 0.019 ms against 0.175 ms for the copy-and-expand path (`memory/upload.zig`).
+5. **Make failure scriptable in `Null`.** Most bugs were in failure paths (`backend/Null.zig`).
+6. **Readback is asynchronous on the web.** Design `readBuffer` that way from the start (`memory/buffer.zig`).
+7. **Resources need generations and deferred destruction.** C++ added them only at 1.0 (`handle.zig`, `frame.zig`).

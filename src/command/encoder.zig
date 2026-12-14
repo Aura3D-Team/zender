@@ -12,6 +12,11 @@
 //!   error.
 //! - An encoder belongs to one thread. Parallel recording uses one encoder per thread, submitted together in order.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `beginFrame`, `endFrame` and the state machine in `GpuRenderer.cpp`. A frame that cannot reach the window
+//!   (minimized, surface lost) still records offscreen work (`FrameReach::Offscreen`). Keep that distinction: it lets
+//!   render-to-texture and compute continue while the window is hidden.
+//!
 //! Tools
 //! - RenderDoc: the labels from `pushLabel` become its event tree.
 //!

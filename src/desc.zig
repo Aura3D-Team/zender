@@ -14,6 +14,12 @@
 //! - Use enums instead of bools when a third option is possible.
 //! - Every description has a `label`. It reaches RenderDoc through the backend and makes captures readable.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `TextureDesc`, `RenderTargetDesc` (`Texture.h`), `PipelineDesc` (`Pipeline.h`: `vertexWgsl`, `fragmentWgsl`,
+//!   `depthTextures`, blend and depth state) and `ComputeDesc` (`Compute.h`).
+//! - `PipelineDesc::depthTextures` is a bit mask saying which inputs are depth maps. A depth map given where colour is
+//!   expected is replaced and warned about once. Put such facts in the description, not in a later check.
+//!
 //! Links
 //! - Struct defaults: https://ziglang.org/documentation/0.17.0/#Default-Field-Values
 //! - WebGPU descriptors, a good reference for names: https://www.w3.org/TR/webgpu/#resource-binding

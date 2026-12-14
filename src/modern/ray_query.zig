@@ -12,6 +12,9 @@
 //!
 //! Good first use: hard shadows. One ray per pixel in the fragment shader, and no shadow maps.
 //!
+//! In Aura3D (C++ 0.13)
+//! - Nothing in Aura3D. New ground.
+//!
 //! Links
 //! - Ray queries: https://docs.vulkan.org/guide/latest/extensions/ray_tracing.html
 //! - Specification: https://docs.vulkan.org/spec/latest/chapters/accelstructures.html

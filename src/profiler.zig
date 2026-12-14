@@ -10,6 +10,10 @@
 //! - Browsers and some native drivers round WebGPU timestamps on purpose, for security. Read them as averages.
 //! - Show a moving average or a percentile. Single-frame numbers jump around.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `GpuTimingStats` (`Core/Profiling/GpuTiming.h`) and `FrameProfiler` (CPU phases: wait, acquire, record, submit,
+//!   present), both behind `AURA_PROFILE_FRAME` so they cost nothing otherwise.
+//!
 //! Tools
 //! - ztracy (MIT, Zig 0.17) for CPU zones, in the app framework. https://github.com/zig-gamedev/ztracy
 //!

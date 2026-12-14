@@ -14,6 +14,13 @@
 //! - On Wayland, the size comes from the app, never from the surface.
 //! - On Android the window disappears when the app goes to the background. Destroy the surface then and keep the device.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `VkSurfaceManager` and `engine/src/Renderer/WebGPU/WgpuAura/WgpuSurface/`. Bug fixed in 0.13 on WebGPU: a
+//!   minimized window configured the surface at 0x0. Leave the surface stale and skip acquiring until there is a size
+//!   again.
+//! - On Android the native window can disappear while the app runs. 0.13 marks the surface lost and builds a new one on
+//!   a later frame (`GpuRenderer::_readyWindow`); a window being ready does not mean the API can use it yet.
+//!
 //! Tools
 //! - zglfw (MIT, Zig 0.17) or the SDL package by castholm. Both are for the app framework and the examples: zender takes only
 //!   the native handles they return. https://github.com/zig-gamedev/zglfw https://github.com/castholm/SDL

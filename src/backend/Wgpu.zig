@@ -22,6 +22,18 @@
 //! - Native-only extras (`Immediates`, binding arrays, ray queries) are in `wgpu.h`, not in `webgpu.h`. Keep them behind
 //!   capabilities, or this backend stops being portable.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `engine/src/Renderer/WebGPU/WebGpuBackend.cpp`, `WebGpuDraw.cpp`, `WebGpuResources.cpp` and `WgpuAura/`, on
+//!   wgpu-native v29 (`cmake/WgpuNative.cmake`, prebuilt, pinned by SHA-256). In the browser the same code runs on
+//!   Emscripten's `emdawnwebgpu` port.
+//! - Two bugs fixed in 0.13 to repeat on purpose: a failed create returns an error object, not null, so every create
+//!   needs error scopes, both OutOfMemory and Validation (`WgpuDevice::accepted`); and the device-lost callback may run
+//!   on another thread, so the flag it sets must be atomic.
+//! - wgpu-only extensions used: `wgpuSetLogCallback`, `WGPUInstanceExtras` (the Wayland or X11 display),
+//!   `wgpuDevicePoll`. Keep them in one place if you may switch to Dawn later.
+//! - Measured: on X11 this backend matched Vulkan (about 2100 fps at 8000 quads); on Wayland it ran 618 fps against
+//!   Vulkan's 1854. The gap is in presenting, not drawing. Log the present mode wgpu picks.
+//!
 //! Tools
 //! - wgpu-native (MIT or Apache-2.0): official static libraries for each target.
 //! - translate-c for `wgpu.h`. See build.zig.

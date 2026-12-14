@@ -20,6 +20,12 @@
 //! - Wgpu: portable tier. wgpu-native has optional `Immediates`, binding arrays and `RayQuery`, all as native-only
 //!   features. Its C header still has mesh shaders commented out, so `mesh_shaders` is false.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `RendererCaps` (`engine/include/aura/Renderer/RendererTypes.h`) says what a renderer does at all; `gpu::GpuLimits`
+//!   (`engine/include/aura/Renderer/Gpu/GpuTypes.h`) carries numbers: uniform alignment, texture size, bindless slots,
+//!   material slots, `bufferSize` (Vulkan's `maxBufferSize`). `createBuffer` refuses a size above `bufferSize` before
+//!   asking the device. Keep limits as runtime data next to the comptime bools.
+//!
 //! Tools
 //! - std: `std.meta.FieldEnum(Capabilities)` builds the enum of features from the struct's fields, so `require(.mesh_shaders)`
 //!   cannot name something that does not exist.

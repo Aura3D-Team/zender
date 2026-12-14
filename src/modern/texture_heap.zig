@@ -13,6 +13,10 @@
 //! - When an index varies inside one draw, the shader must mark it: `NonUniformResourceIndex(i)`. Without the mark it works
 //!   on some GPUs and flickers on others.
 //!
+//! In Aura3D (C++ 0.13)
+//! - Aura3D's bindless table (`VkBindlessTable`, Vulkan only) is this, on descriptor indexing. A texture's handle value
+//!   is its slot, which saves a mapping table.
+//!
 //! Tools
 //! - std: `std.Deque` for indices waiting for the GPU to finish.
 //!

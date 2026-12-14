@@ -13,6 +13,11 @@
 //! Optional, native only: `Immediates` (small push constants) and texture binding arrays. They bring wgpu-native closer to
 //! the modern tier, and they do not exist in browsers. Use them only behind a capability.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `engine/src/Renderer/WebGPU/WgpuAura/WgpuBindings/`. 0.13 found two cheap wins worth keeping: reuse the last
+//!   material's bind group when consecutive draws share it, and store a 2D batch's transform once per frame while it
+//!   does not change, instead of once per draw.
+//!
 //! Tools
 //! - std: `std.hash.Wyhash` + `std.AutoHashMapUnmanaged(u64, BindGroup)` as the cache.
 //!

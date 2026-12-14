@@ -16,6 +16,11 @@
 //!
 //! Why it matters: this list is the documentation for anyone who writes a new backend (Metal, D3D12, a console).
 //!
+//! In Aura3D (C++ 0.13)
+//! - `IGpuBackend` in `engine/include/aura/Renderer/Gpu/GpuBackend.h` is the C++ contract: about 40 pure virtuals. The
+//!   fake backend in `tests/test_gpu_renderer.cpp` had to implement every one just to test the front end. A comptime
+//!   contract that lists only what is called keeps `Null.zig` small.
+//!
 //! Tools
 //! - std: `std.meta.hasFn` checks that a declaration exists and is a function. `std.fmt.comptimePrint` builds the message.
 //!

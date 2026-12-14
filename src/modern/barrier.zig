@@ -12,6 +12,10 @@
 //!
 //! Later: the frame graph in the Aura3D framework can place these calls. Keep this API simple enough for a machine to call.
 //!
+//! In Aura3D (C++ 0.13)
+//! - Vulkan only in Aura3D (`VkBarrier`). The front end never places barriers: each backend call adds its own, coarse
+//!   ones. Moving them to the caller, as planned here, is a real change: plan a test for each preset.
+//!
 //! Links
 //! - Vulkan synchronization guide: https://docs.vulkan.org/guide/latest/synchronization.html
 //! - Unified image layouts: https://www.khronos.org/blog/so-long-image-layouts-simplifying-vulkan-synchronisation

@@ -18,6 +18,13 @@
 //!   that used it last. See `frame.zig`.
 //! - A pointer returned by `get` dies when the pool grows. Use it at once and do not store it.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `engine/include/aura/Core/Handle.h`: `Handle<Tag>`, a typed `u32`. Before 1.0 it was a bare 1-based index, with no
+//!   way to destroy a resource. 1.0 adds generations and `destroy*()`, which is exactly this design: copy it, do not
+//!   repeat the detour.
+//! - The backends use the index directly as the bindless slot and the material slot. Keep the index part of a handle
+//!   usable that way; it saves a lookup table.
+//!
 //! Tools
 //! - std: `std.ArrayList` for the slots. `std.MultiArrayList` when you only ever loop over one field.
 //!

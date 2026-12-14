@@ -12,6 +12,10 @@
 //! - Write the conversions as exhaustive switches, without `else`. A new format then fails to compile until every
 //!   backend handles it.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `TextureFormat` in `engine/include/aura/Renderer/Texture.h`: RGBA8 (sRGB or not), depth, and `Coverage8` (one
+//!   byte, for glyph masks, which cannot be a render target: `createRenderTarget` rejects it).
+//!
 //! Tools
 //! - std: `std.enums.values(TextureFormat)` lets one test loop over all formats and check every backend table.
 //!

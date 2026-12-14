@@ -13,6 +13,11 @@
 //! - WebGPU copies from a buffer need `bytesPerRow` to be a multiple of 256. Vulkan only wants texel alignment. Put the
 //!   padding in `memory/upload.zig`, so nobody else has to think about it.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `createTexture`, `createDynamicTexture`, `updateTextureRegion`, `readPixels` in `GpuResources.cpp`;
+//!   `VkTextureStore` and `WgpuTextureStore` behind them. Render targets are textures too, so a target can be sampled
+//!   by a later pass.
+//!
 //! Tools
 //! - std: `std.AutoHashMapUnmanaged(SamplerDesc, Sampler)` as the sampler cache. Float fields cannot be hashed: store them as
 //!   integers.

@@ -15,6 +15,12 @@
 //!   `indirect_count`. The portable fallback draws the maximum and sets the instance count of culled draws to zero.
 //! - A non-zero `first_instance` needs the `indirect-first-instance` feature in WebGPU.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `DrawIndexedIndirect` and `drawMeshInstancedIndirect` in `GpuDraw.cpp`. The front end checks the offset is a
+//!   multiple of 4 and the arguments fit in the buffer before the backend sees them.
+//! - A non-zero `firstInstance` in GPU-written arguments needs the `drawIndirectFirstInstance` feature on Vulkan; 0.13
+//!   found it had never been enabled. Either require it or have shaders add the base instance themselves.
+//!
 //! Tools
 //! - std: `comptime { std.debug.assert(@sizeOf(DrawIndexedArgs) == 20); }`.
 //!

@@ -15,6 +15,11 @@
 //! - Keep it thin. Code that would help any Vulkan user belongs in zvkpu.
 //! - Choices between new and fallback Vulkan features happen inside zvkpu, never here.
 //!
+//! In Aura3D (C++ 0.13)
+//! - `engine/src/Renderer/Vulkan/VulkanBackend.cpp`, `VulkanDraw.cpp`, `VulkanResources.cpp`. Everything in
+//!   `engine/include/aura/Renderer/Vulkan/VkAura/` is what zvkpu becomes; this file is what remains of `VulkanBackend`
+//!   once zvkpu exists.
+//!
 //! Tools
 //! - zvkpu, which brings vulkan-zig. Nothing else.
 //!

@@ -179,9 +179,9 @@ The biggest change: `IRenderer` mixed two jobs, talking to the GPU and knowing w
 ## Lessons from Aura3D 0.13
 
 1. **Make frame states types.** Three bugs in 0.13 were calls made in the wrong state: creating a material before initializing, resizing a render target mid-frame, rebuilding the window mid-frame. An `Encoder` that exists only during a frame makes these compile errors (`gpu.zig`, `command/encoder.zig`).
-2. **A failed WebGPU create returns an object.** Wrap every create in error scopes for both OutOfMemory and Validation (`backend/Wgpu.zig`).
-3. **Callbacks may run on another thread.** The WebGPU device-lost flag raced until it became atomic (`backend/Wgpu.zig`).
+2. **A failed WebGPU create returns an object.** Every create runs in error scopes for both OutOfMemory and Validation, and fails with `error.OutOfMemory` or `error.Rejected` (zvkpu's `wgpu/Device.zig`: `create`, `scoped`). wgpu-native keeps one scope stack per device, so scoped calls take turns through zvkpu's `Serial`, with atomics only.
+3. **Callbacks may run on another thread.** The WebGPU device-lost flag raced until it became atomic. Everything a callback writes is atomic: the lost flag, the error-scope answers and each buffer's `Mapping` (zvkpu's `wgpu/Device.zig`).
 4. **Write into the arena, then draw from it.** `allocateQuads` + `drawQuads` recorded 8000 quads in 0.019 ms against 0.175 ms for the copy-and-expand path (`upload.zig`, `gpu.alloc`).
-5. **Make failure scriptable in `Null`.** Most bugs were in failure paths (`backend/Null.zig`).
-6. **Readback is asynchronous on the web.** `gpu.readBuffer` waits today; make it asynchronous before the web target.
+5. **Make failure scriptable in `Null`.** Most bugs were in failure paths. `Null.faults` counts the creates, submissions and acquires that succeed before one fails with `OutOfMemory`, `DeviceLost` (for good) or `SurfaceLost` (`backend/Null.zig`).
+6. **Readback is asynchronous on the web.** `gpu.startReadBuffer` and `startReadTexture` record a copy in a frame, and `finishRead` hands it over once the GPU is done, never waiting. `readBuffer` and `readTexture` wait, for tools and tests (`gpu.zig`, `tryMap` in each backend).
 7. **Resources need generations and deferred destruction.** C++ added them only at 1.0 (`handle.zig`, `frame.zig`).

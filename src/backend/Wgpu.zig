@@ -39,7 +39,7 @@ pub const Options = struct {
 
 pub fn init(self: *Wgpu, allocator: std.mem.Allocator, io: std.Io, options: desc.Device, native: Options) !void {
     const window: ?surfaces.NativeWindow = if (options.window) |window| window.native else null;
-    self.device = try .init(.{ .backends = native.backends, .window = window });
+    self.device = try .init(io, .{ .backends = native.backends, .window = window });
     errdefer self.device.deinit();
     self.surface = if (window) |handle| try .init(&self.device, handle) else null;
     errdefer if (self.surface) |*surface| surface.deinit();
@@ -50,7 +50,7 @@ pub fn init(self: *Wgpu, allocator: std.mem.Allocator, io: std.Io, options: desc
         .required_features = native.required_features,
     });
     if (options.window) |what| try self.surface.?.configure(surfaceOptions(what));
-    self.mipmaps = try .init(allocator, io, &self.device);
+    self.mipmaps = try .init(&self.device);
     errdefer self.mipmaps.deinit();
     self.profiler = if (options.timings and self.device.has(c.WGPUFeatureName_TimestampQuery))
         try .init(allocator, &self.device, .{ .frames = in_flight })
@@ -97,8 +97,14 @@ pub const Buffer = struct {
     memory: desc.Memory,
     /// A copy on the CPU that `flush` sends. WebGPU cannot keep a buffer mapped while the GPU uses it.
     mapped: ?[]u8,
+    /// For `readback` memory. On the heap, because the pool moves buffers.
+    mapping: ?*wgpu.Device.Mapping,
 
     pub fn deinit(self: *Buffer, backend: *Wgpu) void {
+        if (self.mapping) |mapping| {
+            wgpu.Device.unmap(self.handle, mapping);
+            backend.allocator.destroy(mapping);
+        }
         wgpu.release(self.handle);
         if (self.mapped) |mapped| backend.allocator.free(@as([]align(16) u8, @alignCast(mapped)));
     }
@@ -110,9 +116,12 @@ pub fn createBuffer(self: *Wgpu, what: desc.Buffer) Error!Buffer {
     else
         c.WGPUBufferUsage_Storage | c.WGPUBufferUsage_Uniform | c.WGPUBufferUsage_Vertex | c.WGPUBufferUsage_Index |
             c.WGPUBufferUsage_Indirect | c.WGPUBufferUsage_CopySrc;
-    var buffer: Buffer = .{ .handle = null, .size = what.size, .memory = what.memory, .mapped = null };
+    var buffer: Buffer = .{ .handle = null, .size = what.size, .memory = what.memory, .mapped = null, .mapping = null };
     if (what.memory == .upload) buffer.mapped = try self.allocator.alignedAlloc(u8, .@"16", @intCast(what.size));
     errdefer if (buffer.mapped) |mapped| self.allocator.free(@as([]align(16) u8, @alignCast(mapped)));
+    if (what.memory == .readback) buffer.mapping = try self.allocator.create(wgpu.Device.Mapping);
+    errdefer if (buffer.mapping) |mapping| self.allocator.destroy(mapping);
+    if (buffer.mapping) |mapping| mapping.* = .{};
     buffer.handle = try self.device.create("Buffer", &.{
         .label = text(what.label),
         .size = what.size,
@@ -127,12 +136,17 @@ pub fn flush(self: *Wgpu, buffer: *Buffer, offset: u64, size: u64) void {
 }
 
 /// Waits for the GPU. Undo it with `unmap`.
-pub fn map(self: *Wgpu, buffer: *Buffer) error{DeviceLost}![]const u8 {
-    return self.device.map(buffer.handle, @intCast(buffer.size));
+pub fn map(self: *Wgpu, buffer: *Buffer) error{ DeviceLost, Rejected }![]const u8 {
+    return self.device.map(buffer.handle, @intCast(buffer.size), buffer.mapping.?);
+}
+
+/// WebGPU maps after the work submitted before, so the ticket is not needed.
+pub fn tryMap(self: *Wgpu, buffer: *Buffer, _: u64) error{ DeviceLost, Rejected }!?[]const u8 {
+    return self.device.tryMap(buffer.handle, @intCast(buffer.size), buffer.mapping.?);
 }
 
 pub fn unmap(_: *Wgpu, buffer: *Buffer) void {
-    c.wgpuBufferUnmap(buffer.handle);
+    wgpu.Device.unmap(buffer.handle, buffer.mapping.?);
 }
 
 pub const Texture = struct {
@@ -212,13 +226,11 @@ pub fn createTexture(self: *Wgpu, what: desc.Texture) Error!Texture {
         .view = null,
     };
     errdefer texture.release();
-    self.device.pushErrors();
-    texture.view = c.wgpuTextureCreateView(texture.handle, &.{
+    texture.view = try self.device.scoped(c.wgpuTextureCreateView, .{ texture.handle, &.{
         .dimension = dimensionOf(what.shape),
         .mipLevelCount = wgpu.rest,
         .arrayLayerCount = wgpu.rest,
-    });
-    try self.device.popErrors();
+    } });
     return texture;
 }
 
@@ -317,10 +329,7 @@ pub fn createBindGroup(
     defer for (what.entries, entries) |from, to| {
         if (from == .storage_texture) wgpu.release(to.textureView);
     };
-    self.device.pushErrors();
-    const filled = fillEntries(resources, what.entries, entries);
-    try self.device.popErrors();
-    try filled;
+    try try self.device.scoped(fillEntries, .{ resources, what.entries, entries });
     return .{ .handle = try self.device.create("BindGroup", &.{
         .label = text(what.label),
         .layout = layout.handle,
@@ -465,13 +474,13 @@ pub fn wait(self: *Wgpu, ticket: u64) error{DeviceLost}!void {
     if (ticket != 0) try self.device.wait(ticket);
 }
 
-pub fn beginSlot(self: *Wgpu, slot: usize) error{DeviceLost}!void {
+pub fn beginSlot(self: *Wgpu, slot: usize) error{ DeviceLost, Rejected }!void {
     if (self.profiler) |*profiler| self.timings = try profiler.beginFrame(@intCast(slot));
 }
 
-pub fn beginEncoder(self: *Wgpu, options: struct { timed: bool }) error{}!Encoder {
+pub fn beginEncoder(self: *Wgpu, options: struct { timed: bool }) Error!Encoder {
     return .{
-        .handle = c.wgpuDeviceCreateCommandEncoder(self.device.handle, &.{}),
+        .handle = try self.device.create("CommandEncoder", &.{}),
         .backend = self,
         .profiler = if (self.profiler) |*profiler| (if (options.timed) profiler else null) else null,
     };

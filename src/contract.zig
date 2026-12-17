@@ -5,6 +5,7 @@
 //! - `submit` returns a ticket that grows, never 0. `wait` takes one and returns once the GPU finished that submission.
 //! - `beginSlot(slot)` comes after that wait: the memory of the encoders made since the slot's last turn is free.
 //! - `flush` sends what the CPU wrote to an `upload` buffer, before the next submission runs.
+//! - `map` waits for the GPU; `tryMap` never does, and returns null until the submission with the ticket is done.
 //! - `initTexture` is recorded once per new texture, before any other use, and once per acquired window image.
 //! - Each pass, dispatch and copy sees what those before it wrote, also in earlier encoders and submissions.
 //! - Uploads, frames, handles and deferred destruction are zender's. A backend only translates.
@@ -25,8 +26,9 @@ pub fn check(comptime Backend: type) void {
         "Options",               "init",            "deinit",        "supports",      "supportsFormat",
         "createBuffer",          "createTexture",   "createSampler", "createCompute", "createGraphics",
         "createBindGroupLayout", "createBindGroup", "beginSlot",     "beginEncoder",  "submit",
-        "wait",                  "flush",           "map",           "unmap",         "openWindow",
-        "closeWindow",           "resize",          "surfaceFormat", "acquire",       "present",
+        "wait",                  "flush",           "map",           "tryMap",        "unmap",
+        "openWindow",            "closeWindow",     "resize",        "surfaceFormat", "acquire",
+        "present",
     });
     for (
         .{ "Buffer", "Texture", "Sampler", "GraphicsPipeline", "ComputePipeline", "BindGroupLayout", "BindGroup" },

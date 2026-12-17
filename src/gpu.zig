@@ -169,8 +169,8 @@ pub fn Gpu(comptime Backend: type) type {
             self.backend.flush(buffer, offset, bytes.len);
         }
 
-        /// Submits what was uploaded so far and waits for the GPU: for tools and tests. Not during a frame, and not
-        /// between `upload` and the frame that uses it.
+        /// Submits what was uploaded so far and waits for the GPU: for tools and tests. Not during a frame, not between
+        /// `upload` and the frame that uses it, and not on the web: see `startReadBuffer`.
         pub fn readBuffer(self: *Self, handle: Handle(.buffer), offset: u64, out: []u8) !void {
             const staging = try self.createBuffer(.{ .size = out.len, .memory = .readback, .label = "readback" });
             defer self.destroy(staging) catch {};
@@ -216,6 +216,81 @@ pub fn Gpu(comptime Backend: type) type {
             encoder.copyTextureToBuffer(try self.resources.get(handle), region, try self.resources.get(staging), 0);
             copyRows(out, rows.bytes, try self.endRead(staging), rows.pitch, rows.bytes);
             self.backend.unmap(try self.resources.get(staging));
+        }
+
+        /// A copy for the CPU that the GPU makes in a frame. Give it to `finishRead` or `cancelRead`.
+        pub const Readback = struct {
+            staging: Handle(.buffer),
+            /// The frame that copies.
+            frame: u64,
+            /// What `finishRead` writes, in bytes.
+            size: u64,
+            /// Null for buffers.
+            rows: ?@import("format.zig").Rows,
+        };
+
+        /// Copies `size` bytes for the CPU after the work recorded in `encoder` so far. Never waits, so it works on the
+        /// web too. `offset` and `size` are multiples of 4.
+        pub fn startReadBuffer(
+            self: *Self,
+            encoder: *Encoder,
+            handle: Handle(.buffer),
+            offset: u64,
+            size: u64,
+        ) !Readback {
+            std.debug.assert(self.frames.is_recording);
+            const staging = try self.createBuffer(.{ .size = size, .memory = .readback, .label = "readback" });
+            errdefer self.destroy(staging) catch {};
+            try encoder.copyBuffer(handle, offset, staging, 0, size);
+            return .{ .staging = staging, .frame = self.frames.number, .size = size, .rows = null };
+        }
+
+        /// Like `startReadBuffer`. `finishRead` packs the rows tightly.
+        pub fn startReadTexture(
+            self: *Self,
+            encoder: *Encoder,
+            handle: Handle(.texture),
+            region: desc.Region,
+        ) !Readback {
+            std.debug.assert(self.frames.is_recording);
+            const size, const rows = try self.layoutOf(handle, region);
+            const staging = try self.createBuffer(.{
+                .size = @as(u64, rows.pitch) * rows.count * size[2],
+                .memory = .readback,
+                .label = "readback",
+            });
+            errdefer self.destroy(staging) catch {};
+            try encoder.copyTextureToBuffer(handle, region, staging, 0);
+            return .{
+                .staging = staging,
+                .frame = self.frames.number,
+                .size = @as(u64, rows.bytes) * rows.count * size[2],
+                .rows = rows,
+            };
+        }
+
+        /// Once the GPU made the copy, writes it to `out`, which holds `readback.size` bytes, and returns true: the
+        /// readback is used up. False before: ask again in a later frame.
+        pub fn finishRead(self: *Self, readback: Readback, out: []u8) !bool {
+            std.debug.assert(out.len == readback.size);
+            // Its frame was not submitted yet.
+            if (readback.frame >= self.frames.number) return false;
+            const staging = try self.resources.get(readback.staging);
+            // Later frames of the slot have later tickets, which only makes the answer late.
+            const ticket = self.frames.tickets[@intCast(readback.frame % frames.in_flight)];
+            const bytes = try self.backend.tryMap(staging, ticket) orelse return false;
+            if (readback.rows) |rows|
+                copyRows(out, rows.bytes, bytes, rows.pitch, rows.bytes)
+            else
+                @memcpy(out, bytes[0..out.len]);
+            self.backend.unmap(staging);
+            try self.destroy(readback.staging);
+            return true;
+        }
+
+        /// For a readback that will not be finished.
+        pub fn cancelRead(self: *Self, readback: Readback) !void {
+            try self.destroy(readback.staging);
         }
 
         /// Makes every mip level from level 0, after the uploads so far. The texture needs `sampled` and `target`.

@@ -207,6 +207,12 @@ pub fn map(_: *Vulkan, buffer: *Buffer) error{}![]const u8 {
     return buffer.mapped.?;
 }
 
+/// Null until the GPU finished the submission with `ticket`.
+pub fn tryMap(self: *Vulkan, buffer: *Buffer, ticket: u64) !?[]const u8 {
+    const is_done = self.queue.isDone(ticket) catch |err| return self.explain(err);
+    return if (is_done) buffer.mapped.? else null;
+}
+
 pub fn unmap(_: *Vulkan, _: *Buffer) void {}
 
 pub const Texture = struct {

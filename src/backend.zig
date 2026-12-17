@@ -1,5 +1,5 @@
-//! The backends this build has: WebGPU always, and Vulkan unless `-Dvulkan=false`. To add one, write a file that satisfies
-//! contract.zig and list it here: no other file knows them.
+//! The backends this build has: WebGPU always, and Vulkan unless `-Dvulkan=false`. To add one, write a file that
+//! satisfies contract.zig and list it here: no other file knows them.
 
 const build_options = @import("build_options");
 

@@ -1,7 +1,8 @@
 //! No GPU: remembers what was recorded, so tests can look at it. Has every capability.
 //!
 //! Buffers are real memory and copies between them happen, at submission and in order. Shaders do not run, and textures
-//! have no texels. Mistakes the types cannot catch make `gpu.endFrame` fail.
+//! have no texels. Mistakes the types cannot catch make `gpu.endFrame` fail, and `faults` make the GPU fail on
+//! purpose.
 
 const Null = @This();
 
@@ -34,10 +35,31 @@ submissions: u64,
 next_index: u32,
 window: ?surface.Window,
 timings: []const desc.Timing,
+/// Failures to come, for testing the code that handles them. Change them at any time: `gpu.native().faults`.
+faults: Faults,
+/// For good, as on a real GPU.
+is_lost: bool,
 
 pub const Options = struct {
     /// What `gpu.supports` answers: turn features off to test the code for weaker GPUs.
     supports: Capabilities = capabilities,
+};
+
+/// Each counts the calls that still succeed before one fails. Null: none fails.
+pub const Faults = struct {
+    /// `create...` calls, before one returns `error.OutOfMemory`.
+    creates: ?u32 = null,
+    /// Submissions, before the device is lost: from then on submitting, waiting and mapping return `error.DeviceLost`.
+    submits: ?u32 = null,
+    /// `acquire` calls, before one returns `error.SurfaceLost`.
+    acquires: ?u32 = null,
+
+    /// Counts this call. True when it is the one that fails.
+    fn trip(left: *?u32) bool {
+        const count = left.* orelse return false;
+        left.* = if (count == 0) null else count - 1;
+        return count == 0;
+    }
 };
 
 /// Labels are not copied: use string literals.
@@ -92,6 +114,8 @@ pub fn init(self: *Null, allocator: std.mem.Allocator, _: std.Io, device: desc.D
         .next_index = 0,
         .window = device.window,
         .timings = &.{},
+        .faults = .{},
+        .is_lost = false,
     };
 }
 
@@ -174,6 +198,7 @@ pub const Acceleration = struct {
 };
 
 pub fn createBuffer(self: *Null, what: desc.Buffer) !Buffer {
+    try self.allowCreate();
     const bytes = try self.allocator.alignedAlloc(u8, .@"16", @intCast(what.size));
     @memset(bytes, 0);
     return .{
@@ -185,31 +210,42 @@ pub fn createBuffer(self: *Null, what: desc.Buffer) !Buffer {
     };
 }
 
-pub fn createTexture(self: *Null, what: desc.Texture) error{}!Texture {
+pub fn createTexture(self: *Null, what: desc.Texture) error{OutOfMemory}!Texture {
+    try self.allowCreate();
     return .{ .info = what, .index = self.takeIndex() };
 }
 
-pub fn createSampler(self: *Null, _: desc.Sampler) error{}!Sampler {
+pub fn createSampler(self: *Null, _: desc.Sampler) error{OutOfMemory}!Sampler {
+    try self.allowCreate();
     return .{ .index = self.takeIndex() };
 }
 
-pub fn createGraphics(_: *Null, _: *const Resources, what: desc.GraphicsPipeline) error{}!GraphicsPipeline {
+pub fn createGraphics(
+    self: *Null,
+    _: *const Resources,
+    what: desc.GraphicsPipeline,
+) error{OutOfMemory}!GraphicsPipeline {
+    try self.allowCreate();
     return .{ .label = what.label };
 }
 
-pub fn createMesh(_: *Null, _: *const Resources, what: desc.MeshPipeline) error{}!GraphicsPipeline {
+pub fn createMesh(self: *Null, _: *const Resources, what: desc.MeshPipeline) error{OutOfMemory}!GraphicsPipeline {
+    try self.allowCreate();
     return .{ .label = what.label };
 }
 
-pub fn createCompute(_: *Null, _: *const Resources, what: desc.ComputePipeline) error{}!ComputePipeline {
+pub fn createCompute(self: *Null, _: *const Resources, what: desc.ComputePipeline) error{OutOfMemory}!ComputePipeline {
+    try self.allowCreate();
     return .{ .label = what.label, .workgroup_size = what.workgroup_size };
 }
 
-pub fn createAcceleration(self: *Null, _: ray_query.Source) error{}!Acceleration {
+pub fn createAcceleration(self: *Null, _: ray_query.Source) error{OutOfMemory}!Acceleration {
+    try self.allowCreate();
     return .{ .index = self.takeIndex() };
 }
 
-pub fn createBindGroupLayout(_: *Null, what: bind_group.Layout) error{}!BindGroupLayout {
+pub fn createBindGroupLayout(self: *Null, what: bind_group.Layout) error{OutOfMemory}!BindGroupLayout {
+    try self.allowCreate();
     return .{ .label = what.label };
 }
 
@@ -222,7 +258,12 @@ pub fn textureTable(_: *Null) error{}!BindGroup {
 }
 
 /// Fails when an entry is stale.
-pub fn createBindGroup(_: *Null, resources: *const Resources, what: bind_group.Group) handles.Error!BindGroup {
+pub fn createBindGroup(
+    self: *Null,
+    resources: *const Resources,
+    what: bind_group.Group,
+) (handles.Error || error{OutOfMemory})!BindGroup {
+    try self.allowCreate();
     _ = try resources.get(what.layout);
     for (what.entries) |entry| switch (entry) {
         .buffer => |range| _ = try resources.get(range.buffer),
@@ -232,6 +273,10 @@ pub fn createBindGroup(_: *Null, resources: *const Resources, what: bind_group.G
     return .{ .label = what.label };
 }
 
+fn allowCreate(self: *Null) error{OutOfMemory}!void {
+    if (Faults.trip(&self.faults.creates)) return error.OutOfMemory;
+}
+
 fn takeIndex(self: *Null) u32 {
     defer self.next_index += 1;
     return self.next_index;
@@ -239,8 +284,14 @@ fn takeIndex(self: *Null) u32 {
 
 pub fn flush(_: *Null, _: *Buffer, _: u64, _: u64) void {}
 
-pub fn map(_: *Null, buffer: *Buffer) error{}![]const u8 {
+pub fn map(self: *Null, buffer: *Buffer) error{DeviceLost}![]const u8 {
+    if (self.is_lost) return error.DeviceLost;
     return buffer.bytes;
+}
+
+/// The work is done when it is submitted.
+pub fn tryMap(self: *Null, buffer: *Buffer, _: u64) error{DeviceLost}!?[]const u8 {
+    return try self.map(buffer);
 }
 
 pub fn unmap(_: *Null, _: *Buffer) void {}
@@ -253,8 +304,10 @@ pub fn beginEncoder(self: *Null, _: struct { timed: bool }) !Encoder {
     return .{ .recording = recording };
 }
 
-pub fn submit(self: *Null, encoders: []const Encoder) Failure!u64 {
+pub fn submit(self: *Null, encoders: []const Encoder) (Failure || error{DeviceLost})!u64 {
     defer for (encoders) |encoder| encoder.recording.destroy();
+    if (Faults.trip(&self.faults.submits)) self.is_lost = true;
+    if (self.is_lost) return error.DeviceLost;
     for (encoders) |encoder| {
         const recording = encoder.recording;
         if (recording.is_in_pass) recording.fail(error.PassLeftOpen);
@@ -266,7 +319,8 @@ pub fn submit(self: *Null, encoders: []const Encoder) Failure!u64 {
     return self.submissions;
 }
 
-pub fn wait(self: *const Null, ticket: u64) error{}!void {
+pub fn wait(self: *const Null, ticket: u64) error{DeviceLost}!void {
+    if (self.is_lost) return error.DeviceLost;
     std.debug.assert(ticket <= self.submissions);
 }
 
@@ -289,7 +343,8 @@ pub fn surfaceFormat(_: *const Null) TextureFormat {
     return .bgra8_srgb;
 }
 
-pub fn acquire(self: *Null) error{}!?Texture {
+pub fn acquire(self: *Null) error{SurfaceLost}!?Texture {
+    if (Faults.trip(&self.faults.acquires)) return error.SurfaceLost;
     const window = self.window orelse return null;
     if (window.width == 0 or window.height == 0) return null;
     return .{ .index = 0, .info = .{

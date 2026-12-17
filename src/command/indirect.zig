@@ -1,24 +1,42 @@
-//! Argument structs for draws and dispatches whose numbers come from GPU memory.
-//!
-//! Contents, each an `extern struct` with a comptime size check
-//! - `DrawArgs` (16 bytes): vertex count, instance count, first vertex, first instance.
-//! - `DrawIndexedArgs` (20 bytes): index count, instance count, first index, base vertex (signed), first instance.
-//! - `DispatchArgs` (12 bytes) and `DrawMeshTasksArgs` (12 bytes): x, y, z.
-//!
-//! Why they matter: GPU-driven rendering. A compute shader culls all objects, writes these structs, and writes how many
-//! there are. The CPU records a single call for the whole scene.
-//!
-//! Vulkan, Metal and D3D12 share these layouts, so one compute shader can feed every backend.
-//!
-//! Watch out
-//! - "Count" versions, where the GPU also decides the number of draws, are not in standard WebGPU. Put them behind
-//!   `indirect_count`. The portable fallback draws the maximum and sets the instance count of culled draws to zero.
-//! - A non-zero `first_instance` needs the `indirect-first-instance` feature in WebGPU.
-//!
-//! Tools
-//! - std: `comptime { std.debug.assert(@sizeOf(DrawIndexedArgs) == 20); }`.
-//!
-//! Links
-//! - Vulkan indirect structs: https://docs.vulkan.org/refpages/latest/refpages/source/VkDrawIndexedIndirectCommand.html
-//! - WebGPU indirect draws: https://www.w3.org/TR/webgpu/#dom-gpurendercommandsmixin-drawindexedindirect
-//! - GPU-driven rendering, the classic talk: https://advances.realtimerendering.com/s2015/aaltonenhaar_siggraph2015_combined_final_footer_220dpi.pdf
+//! Arguments of draws and dispatches that the GPU writes itself. Vulkan, Metal and D3D12 share these layouts.
+
+const std = @import("std");
+
+/// What `pass.drawIndirect` draws.
+pub const DrawKind = enum {
+    vertices,
+    /// With the bound index buffer.
+    indexed,
+    /// Needs `mesh_shaders`.
+    mesh_tasks,
+
+    pub fn Args(comptime kind: DrawKind) type {
+        return switch (kind) {
+            .vertices => DrawArgs,
+            .indexed => DrawIndexedArgs,
+            .mesh_tasks => DispatchArgs,
+        };
+    }
+};
+
+pub const DrawArgs = extern struct {
+    vertices: u32,
+    instances: u32 = 1,
+    first_vertex: u32 = 0,
+    first_instance: u32 = 0,
+};
+
+pub const DrawIndexedArgs = extern struct {
+    indices: u32,
+    instances: u32 = 1,
+    first_index: u32 = 0,
+    base_vertex: i32 = 0,
+    first_instance: u32 = 0,
+};
+
+/// Workgroups of a dispatch, or of task or mesh shaders.
+pub const DispatchArgs = extern struct { x: u32, y: u32 = 1, z: u32 = 1 };
+
+comptime {
+    std.debug.assert(@sizeOf(DrawArgs) == 16 and @sizeOf(DrawIndexedArgs) == 20 and @sizeOf(DispatchArgs) == 12);
+}

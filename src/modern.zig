@@ -1,3 +1,4 @@
-//! Re-exports `modern/`: the parts that exist only when the backend is on the modern tier.
-//!
-//! Using anything in here from a portable backend is a compile error, through `Capabilities.require`.
+//! What only the modern tier has. Everything else works the same on every backend.
+
+pub const texture_table = @import("modern/texture_table.zig");
+pub const ray_query = @import("modern/ray_query.zig");

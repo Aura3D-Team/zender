@@ -1,30 +1,40 @@
-//! What a backend can do, as comptime data. Each backend declares one value of this struct.
-//!
-//! Fields
-//! - `tier`: `.modern` or `.portable`.
-//! - One bool per feature: `gpu_pointers`, `texture_heap`, `explicit_barriers`, `indirect_count`, `mesh_shaders`,
-//!   `ray_queries`, `async_compute`, `timestamps`.
-//! - Shader formats it accepts: `spirv`, `wgsl`.
-//!
-//! `require(comptime feature, comptime backend_name)`: gives `@compileError` when the feature is missing. Write a good
-//! message, for example "backend Wgpu has no mesh_shaders; use a portable path or the Zvkpu backend".
-//!
-//! Two questions, two answers
-//! 1. Does this backend implement the feature? Known at compile time. This file.
-//! 2. Does this user's GPU have it? Known only at runtime. Mesh shaders are optional even on the modern tier, so
-//!    zvkpu's own `Capabilities` must be asked after `init`.
-//! Comptime says "the code path exists", runtime says "take it". Never merge the two into one bool.
-//!
-//! Starting values (December 2026)
-//! - Zvkpu: modern tier, everything true. Mesh shaders and ray queries also need the runtime check.
-//! - Wgpu: portable tier. wgpu-native has optional `Immediates`, binding arrays and `RayQuery`, all as native-only
-//!   features. Its C header still has mesh shaders commented out, so `mesh_shaders` is false.
-//!
-//! Tools
-//! - std: `std.meta.FieldEnum(Capabilities)` builds the enum of features from the struct's fields, so `require(.mesh_shaders)`
-//!   cannot name something that does not exist.
-//!
-//! Links
-//! - `@compileError`: https://ziglang.org/documentation/0.17.0/#compileError
-//! - wgpu-native features: https://github.com/gfx-rs/wgpu-native/blob/trunk/ffi/wgpu.h
-//! - WebGPU optional features: https://www.w3.org/TR/webgpu/#feature-index
+//! What a backend can do beyond what all of them do, known at compile time. Whether this user's GPU has an optional
+//! feature is a runtime question: `gpu.supports`.
+
+const Capabilities = @This();
+
+const std = @import("std");
+
+/// Shaders reach every texture and sampler through one table, by index: see `modern.texture_table`.
+texture_table: bool = false,
+/// The GPU also decides how many indirect draws there are.
+indirect_count: bool = false,
+/// Optional on the GPU: ask `gpu.supports`.
+mesh_shaders: bool = false,
+/// Optional on the GPU: ask `gpu.supports`.
+ray_queries: bool = false,
+
+pub const Feature = std.meta.FieldEnum(Capabilities);
+
+pub const Tier = enum {
+    /// Has at least the texture table.
+    modern,
+    /// What WebGPU has, on every system.
+    portable,
+};
+
+/// What data in a buffer, and each row of texels, must be aligned to. The same everywhere, so data laid out for one
+/// backend fits all.
+pub const alignment = 256;
+
+pub fn tier(self: Capabilities) Tier {
+    return if (self.texture_table) .modern else .portable;
+}
+
+/// Stops the build when `Backend` lacks `feature`.
+pub fn require(comptime Backend: type, comptime feature: Feature) void {
+    if (!@field(Backend.capabilities, @tagName(feature))) @compileError(std.fmt.comptimePrint(
+        "{s} has no {t}. Put the call behind `if (Gpu.capabilities.{t})`, or use another backend",
+        .{ @typeName(Backend), feature, feature },
+    ));
+}

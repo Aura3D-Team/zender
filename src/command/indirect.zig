@@ -10,6 +10,7 @@ pub const DrawKind = enum {
     /// Needs `mesh_shaders`.
     mesh_tasks,
 
+    /// What the buffer holds for each draw of this kind.
     pub fn Args(comptime kind: DrawKind) type {
         return switch (kind) {
             .vertices => DrawArgs,
@@ -19,6 +20,7 @@ pub const DrawKind = enum {
     }
 };
 
+/// A draw without an index buffer.
 pub const DrawArgs = extern struct {
     vertices: u32,
     instances: u32 = 1,
@@ -26,6 +28,7 @@ pub const DrawArgs = extern struct {
     first_instance: u32 = 0,
 };
 
+/// A draw with the bound index buffer. `base_vertex` is added to each index.
 pub const DrawIndexedArgs = extern struct {
     indices: u32,
     instances: u32 = 1,

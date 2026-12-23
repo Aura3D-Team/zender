@@ -1,4 +1,6 @@
 //! The portable tier: WebGPU through `zvkpu.wgpu`, on Metal, D3D12 or Vulkan. WebGPU places barriers itself.
+//!
+//! lint: allow(undocumented_pub) contract.zig says what each part of a backend does, and gpu.zig what users see of it
 
 const Wgpu = @This();
 

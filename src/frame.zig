@@ -10,6 +10,7 @@ const Handle = handles.Handle;
 /// The CPU prepares one frame while the GPU draws the one before. More would only add latency.
 pub const in_flight = 2;
 
+/// The frames of one `Gpu`.
 pub fn Frames(comptime Backend: type) type {
     return struct {
         const Self = @This();
@@ -126,6 +127,7 @@ pub fn Frames(comptime Backend: type) type {
             self.is_recording = false;
         }
 
+        /// Which of the `in_flight` sets of resources the frame being prepared uses.
         pub fn currentSlot(self: *const Self) usize {
             return @intCast(self.number % in_flight);
         }

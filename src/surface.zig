@@ -15,10 +15,11 @@ pub const PresentMode = enum {
     vsync,
     /// At the display's pace, with the newest frame. Skips older ones.
     low_latency,
-    /// At once, even if it tears. For benchmarks.
+    /// At once, even if it tears. For benchmarks. Without that mode, as many as `low_latency` allows.
     uncapped,
 };
 
+/// The window to draw into, and how to show frames in it.
 pub const Window = struct {
     native: NativeWindow,
     /// In pixels. 0 while minimized.

@@ -2,6 +2,7 @@
 
 const std = @import("std");
 
+/// What a handle can name.
 pub const Kind = enum {
     buffer,
     texture,
@@ -46,6 +47,7 @@ pub fn Pool(comptime T: type, comptime kind: Kind) type {
             value: ?T,
         };
 
+        /// Allocates nothing until the first object.
         pub const empty: Self = .{ .slots = .empty, .free = .empty };
 
         /// Frees the pool, not the objects.
@@ -159,4 +161,75 @@ pub fn Resources(comptime Backend: type) type {
             self.* = undefined;
         }
     };
+}
+
+test "a pool gives each object its own handle" {
+    var pool: Pool(u32, .buffer) = .empty;
+    defer pool.deinit(std.testing.allocator);
+
+    try pool.reserve(std.testing.allocator);
+    const first = pool.add(10);
+    try pool.reserve(std.testing.allocator);
+    const second = pool.add(20);
+
+    try std.testing.expect(first.index != second.index);
+    try std.testing.expectEqual(10, (try pool.get(first)).*);
+    try std.testing.expectEqual(20, (try pool.get(second)).*);
+}
+
+test "a handle goes stale when retired and stays stale after its slot is reused" {
+    var pool: Pool(u32, .buffer) = .empty;
+    defer pool.deinit(std.testing.allocator);
+
+    try pool.reserve(std.testing.allocator);
+    const old = pool.add(1);
+    const index = try pool.retire(old);
+    // Retired but not taken: the GPU may still use the object, so it is kept, and the handle is already stale.
+    try std.testing.expectError(error.StaleHandle, pool.get(old));
+    try std.testing.expectError(error.StaleHandle, pool.retire(old));
+    try std.testing.expectEqual(1, pool.take(index));
+
+    try pool.reserve(std.testing.allocator);
+    const new = pool.add(2);
+    try std.testing.expectEqual(old.index, new.index);
+    try std.testing.expect(old.generation != new.generation);
+    try std.testing.expectError(error.StaleHandle, pool.get(old));
+    try std.testing.expectEqual(2, (try pool.get(new)).*);
+}
+
+test "none and out-of-range handles are stale" {
+    var pool: Pool(u32, .texture) = .empty;
+    defer pool.deinit(std.testing.allocator);
+
+    try std.testing.expectError(error.StaleHandle, pool.get(.none));
+    try std.testing.expectError(error.StaleHandle, pool.get(.{ .index = 5, .generation = 1 }));
+    try pool.reserve(std.testing.allocator);
+    _ = pool.add(7);
+    try std.testing.expectError(error.StaleHandle, pool.get(.none));
+}
+
+test "a slot whose generation runs out is never reused" {
+    var pool: Pool(u32, .sampler) = .empty;
+    defer pool.deinit(std.testing.allocator);
+
+    // Reuse one slot until its generation wraps to 0, the value that matches no handle.
+    try pool.reserve(std.testing.allocator);
+    var handle = pool.add(0);
+    const index = handle.index;
+    var reuses: usize = 0;
+    while (true) {
+        _ = pool.take(try pool.retire(handle));
+        try pool.reserve(std.testing.allocator);
+        handle = pool.add(0);
+        if (handle.index != index) break;
+        reuses += 1;
+    }
+    // Generations 1 to 4095 each matched one handle.
+    try std.testing.expectEqual(std.math.maxInt(u12) - 1, reuses);
+    try std.testing.expectEqual(0, pool.slots.items[index].generation);
+}
+
+test "handles of different kinds are different types" {
+    try std.testing.expect(Handle(.buffer) != Handle(.texture));
+    try std.testing.expectEqual(4, @sizeOf(Handle(.bind_group)));
 }

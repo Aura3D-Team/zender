@@ -3,6 +3,8 @@
 //! Buffers are real memory and copies between them happen, at submission and in order. Shaders do not run, and textures
 //! have no texels. Mistakes the types cannot catch make `gpu.endFrame` fail, and `faults` make the GPU fail on
 //! purpose.
+//!
+//! lint: allow(undocumented_pub) contract.zig says what each part of a backend does, and gpu.zig what users see of it
 
 const Null = @This();
 

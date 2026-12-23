@@ -1,3 +1,7 @@
+//! What a frame's work is recorded with: it opens passes, copies and labels.
+
+const std = @import("std");
+
 const Capabilities = @import("../Capabilities.zig");
 const desc = @import("../desc.zig");
 const handles = @import("../handle.zig");
@@ -68,7 +72,9 @@ pub fn Encoder(comptime Backend: type) type {
 
         /// Makes every mip level from level 0, as after drawing into it. The texture needs `sampled` and `target`.
         pub fn generateMips(self: *Self, texture: Handle(.texture)) !void {
-            try self.native.generateMips(try self.resources.get(texture));
+            const resource = try self.resources.get(texture);
+            std.debug.assert(resource.info.sampled and resource.info.target);
+            try self.native.generateMips(resource);
         }
 
         /// Builds a scene from `count` `ray_query.Instance`s at `offset`.
@@ -88,6 +94,7 @@ pub fn Encoder(comptime Backend: type) type {
             self.native.pushLabel(label);
         }
 
+        /// Closes what `pushLabel` opened last.
         pub fn popLabel(self: *Self) void {
             self.native.popLabel();
         }

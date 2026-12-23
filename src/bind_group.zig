@@ -12,6 +12,7 @@ pub const Layout = struct {
     entries: []const Entry,
     label: []const u8 = "",
 
+    /// What one binding is, as its shader declares it.
     pub const Entry = union(enum) {
         uniform: BufferOptions,
         /// Read only.
@@ -26,6 +27,7 @@ pub const Layout = struct {
         acceleration,
     };
 
+    /// For uniform and storage buffers alike.
     pub const BufferOptions = struct {
         /// `setBindGroup` gives the offset: for data from `gpu.upload`, which moves every frame.
         dynamic: bool = false,
@@ -41,6 +43,7 @@ pub const Group = struct {
     entries: []const Entry,
     label: []const u8 = "",
 
+    /// What one binding gets. Its kind must match the layout's.
     pub const Entry = union(enum) {
         buffer: struct {
             buffer: Handle(.buffer),

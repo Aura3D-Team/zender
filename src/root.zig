@@ -4,6 +4,9 @@ const std = @import("std");
 const format = @import("format.zig");
 const handle = @import("handle.zig");
 
+/// Of this package, as its `build.zig.zon` says.
+pub const version = @import("build_options").zender_version;
+
 pub const Gpu = @import("gpu.zig").Gpu;
 pub const backend = @import("backend.zig");
 pub const Capabilities = @import("Capabilities.zig");
@@ -20,6 +23,8 @@ pub const modern = @import("modern.zig");
 
 test {
     std.testing.refAllDecls(@This());
+    // Private files are not reached through the declarations above.
+    _ = handle;
     std.testing.refAllDecls(Gpu(backend.Null));
     // Not their `Gpu`: it has what they lack, as compile errors.
     inline for (backend.available) |Backend| {

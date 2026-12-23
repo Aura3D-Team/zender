@@ -1,8 +1,10 @@
-//! Build tool behind `addShaders`: `wgsl in.wgsl out.wgsl out.d [naga out.spv]`.
+//! Build tool behind `addShaders`:
+//!
+//!     wgsl in.wgsl out.wgsl out.d [--include folder]... [--naga naga out.spv]
 //!
 //! Puts includes in place, then has naga translate the result to SPIR-V. WGSL has no include, so a line
-//! `// #include "common.wgsl"` is replaced by that file, looked for next to the one that names it. A second mention
-//! adds nothing. To every other tool it is a comment.
+//! `// #include "common.wgsl"` is replaced by that file, looked for next to the one that names it, then in each folder. A
+//! second mention adds nothing. To every other tool it is a comment.
 
 const std = @import("std");
 
@@ -11,7 +13,20 @@ const directive = "// #include \"";
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
-    var includer: Includer = .{ .arena = arena, .io = init.io };
+    var folders: std.ArrayList([]const u8) = .empty;
+    var naga_arguments: ?struct { program: []const u8, out: []const u8 } = null;
+    var i: usize = 4;
+    while (i < args.len) {
+        if (std.mem.eql(u8, args[i], "--include")) {
+            try folders.append(arena, args[i + 1]);
+            i += 2;
+        } else {
+            std.debug.assert(std.mem.eql(u8, args[i], "--naga"));
+            naga_arguments = .{ .program = args[i + 1], .out = args[i + 2] };
+            i += 3;
+        }
+    }
+    var includer: Includer = .{ .arena = arena, .io = init.io, .folders = folders.items };
     try includer.expand(args[1]);
 
     const cwd: std.Io.Dir = .cwd();
@@ -24,14 +39,14 @@ pub fn main(init: std.process.Init) !void {
         for (path) |byte| try dependencies.appendSlice(arena, if (byte == ' ') "\\ " else &.{byte});
     }
     try cwd.writeFile(init.io, .{ .sub_path = args[3], .data = dependencies.items });
-    if (args.len == 4) return;
+    const translation = naga_arguments orelse return;
 
     // Mesh shaders need 1.4. From there on validation refuses how naga lays out arrays in functions, so the rest gets
     // 1.3.
     const has_mesh_shader = std.mem.find(u8, includer.text.items, "enable wgpu_mesh_shader") != null;
     var naga = try std.process.spawn(init.io, .{
         .argv = &.{
-            args[4],                   args[2],           args[5],
+            translation.program,       args[2],           translation.out,
             // naga would flip Y, which the viewport does already.
             "--keep-coordinate-space", "--spirv-version", if (has_mesh_shader) "1.4" else "1.3",
             "--capabilities",          "all",
@@ -40,9 +55,9 @@ pub fn main(init: std.process.Init) !void {
     const term = try naga.wait(init.io);
     if (term != .exited or term.exited != 0) std.process.exit(1);
 
-    const code = try cwd.readFileAllocOptions(init.io, args[5], arena, .unlimited, .of(u32), null);
+    const code = try cwd.readFileAllocOptions(init.io, translation.out, arena, .unlimited, .of(u32), null);
     try cwd.writeFile(init.io, .{
-        .sub_path = args[5],
+        .sub_path = translation.out,
         .data = std.mem.sliceAsBytes(try patch(arena, @ptrCast(code))),
     });
 }
@@ -131,6 +146,7 @@ const Types = struct {
 const Includer = struct {
     arena: std.mem.Allocator,
     io: std.Io,
+    folders: []const []const u8,
     text: std.ArrayList(u8) = .empty,
     seen: std.array_hash_map.String(void) = .empty,
 
@@ -146,7 +162,23 @@ const Includer = struct {
                 try self.text.print(self.arena, "{s}\n", .{line});
                 continue;
             };
-            try self.expand(try std.fs.path.resolve(self.arena, &.{ std.fs.path.dirname(path) orelse ".", name }));
+            try self.expand(try self.find(path, name));
         }
+    }
+
+    /// Where the file `name` is that `path` includes. When it is nowhere, next to `path`, where reading it fails.
+    fn find(self: *Includer, path: []const u8, name: []const u8) ![]const u8 {
+        const near = try std.fs.path.resolve(self.arena, &.{ std.fs.path.dirname(path) orelse ".", name });
+        if (self.exists(near)) return near;
+        for (self.folders) |folder| {
+            const there = try std.fs.path.resolve(self.arena, &.{ folder, name });
+            if (self.exists(there)) return there;
+        }
+        return near;
+    }
+
+    fn exists(self: *Includer, path: []const u8) bool {
+        std.Io.Dir.cwd().access(self.io, path, .{}) catch return false;
+        return true;
     }
 };

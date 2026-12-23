@@ -4,8 +4,6 @@
 //! enable wgpu_ray_query;
 //! @group(0) @binding(0) var scene: acceleration_structure;
 //! ```
-//!
-//! Ray tracing pipelines are in zvkpu: take them from `gpu.native()`.
 
 const std = @import("std");
 const Handle = @import("../handle.zig").Handle;

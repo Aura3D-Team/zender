@@ -3,6 +3,8 @@
 //! Outside of passes and copies every texture is in one resting state that follows from what it was created for. Each
 //! pass and copy moves its textures out of it and back, so nothing is tracked and any thread can record. What shaders
 //! and copies do to buffers is covered by one coarse barrier where it is needed: see `Recorder`.
+//!
+//! lint: allow(undocumented_pub) contract.zig says what each part of a backend does, and gpu.zig what users see of it
 
 const Vulkan = @This();
 
@@ -61,6 +63,8 @@ const Slot = struct { recorders: std.ArrayList(*Recorder), used: usize };
 
 pub const Options = struct {
     validation: zvkpu.Instance.Validation = .default,
+    /// Which GPU to take, over `desc.Device.low_power`: `.any`, or one by its position or name.
+    adapter: ?zvkpu.Adapter.Preference = null,
     /// The optional features to enable. Null for all the GPU has.
     capabilities: ?zvkpu.Capabilities = null,
     /// Device extensions zvkpu does not know, and the feature structs they need.
@@ -100,7 +104,7 @@ fn start(self: *Vulkan, allocator: std.mem.Allocator, io: std.Io, options: desc.
         defer arena.deinit();
         const adapters = try zvkpu.Adapter.enumerate(arena.allocator(), &self.instance);
         const adapter = try zvkpu.Adapter.pick(adapters, .{
-            .preference = if (options.low_power) .integrated else .discrete,
+            .preference = native.adapter orelse if (options.low_power) .integrated else .discrete,
             .surface = self.surface,
         });
         self.device = try .init(allocator, adapter, .{
@@ -329,7 +333,7 @@ pub fn createSampler(self: *Vulkan, options: desc.Sampler) !Sampler {
     for (self.descriptors.cached_samplers.items) |cached| {
         if (cached.index == index) return .{ .handle = cached.handle, .index = index };
     }
-    unreachable;
+    unreachable; // `sampler` cached it, or found it there
 }
 
 pub const BindGroupLayout = struct {
@@ -420,7 +424,7 @@ pub fn createBindGroup(self: *Vulkan, resources: *const Resources, what: bind_gr
 
     view_count = 0;
     for (what.entries, layout.types, 0..) |entry, kind, binding| {
-        var buffer: vk.DescriptorBufferInfo = undefined;
+        var buffer: vk.DescriptorBufferInfo = undefined; // read for buffers only, which set it
         var image: vk.DescriptorImageInfo = .{ .sampler = .null, .image_view = .null, .image_layout = .undefined };
         var structure: vk.AccelerationStructureKHR = .null;
         switch (entry) {
@@ -435,7 +439,7 @@ pub fn createBindGroup(self: *Vulkan, resources: *const Resources, what: bind_gr
             .texture => |handle| {
                 const texture = try resources.get(handle);
                 image.image_view = texture.image.view;
-                image.image_layout = texture.rest.layout();
+                image.image_layout = texture.rest.layout(.of(self.device.capabilities));
             },
             .storage_texture => |level| {
                 const texture = try resources.get(level.texture);
@@ -449,7 +453,7 @@ pub fn createBindGroup(self: *Vulkan, resources: *const Resources, what: bind_gr
                     .layers = texture.image.layers,
                 });
                 image.image_view = views[view_count];
-                image.image_layout = texture.rest.layout();
+                image.image_layout = texture.rest.layout(.of(self.device.capabilities));
                 view_count += 1;
             },
             .sampler => |handle| image.sampler = (try resources.get(handle)).handle,
@@ -864,6 +868,7 @@ const Groups = struct {
 
     const Bound = struct {
         set: vk.DescriptorSet = .null,
+        /// `offset_count` of them are set.
         offsets: [bind_group.max_dynamic]u32 = undefined,
         offset_count: u32 = 0,
         writes: bool = false,
@@ -891,17 +896,25 @@ const Groups = struct {
         self.layout = layout.*;
     }
 
+    /// One call for all neighbors that changed: it costs about as much as for one of them.
     fn bind(self: *Groups, cmd: vk.CommandBufferProxy, point: vk.PipelineBindPoint) void {
+        var sets: [bind_group.max_groups]vk.DescriptorSet = undefined;
+        var offsets: [bind_group.max_groups * bind_group.max_dynamic]u32 = undefined;
+        var count: usize = 0;
+        var offset_count: usize = 0;
         for (self.bound[0..self.layout.count], 0..) |*bound, index| {
-            if (!bound.is_changed) continue;
-            bound.is_changed = false;
-            cmd.bindDescriptorSets(
-                point,
-                self.layout.native.handle,
-                @intCast(index),
-                &.{bound.set},
-                bound.offsets[0..bound.offset_count],
-            );
+            if (bound.is_changed) {
+                bound.is_changed = false;
+                sets[count] = bound.set;
+                count += 1;
+                @memcpy(offsets[offset_count..][0..bound.offset_count], bound.offsets[0..bound.offset_count]);
+                offset_count += bound.offset_count;
+                if (index + 1 < self.layout.count and self.bound[index + 1].is_changed) continue;
+                const first: u32 = @intCast(index + 1 - count);
+                cmd.bindDescriptorSets(point, self.layout.native.handle, first, sets[0..count], offsets[0..offset_count]);
+                count = 0;
+                offset_count = 0;
+            }
         }
     }
 
@@ -927,7 +940,7 @@ pub const Encoder = struct {
     pub fn initTexture(self: *Encoder, texture: *const Texture) void {
         var change = texture.image.barrier(if (texture.rest == .present) .present else .undefined, texture.rest);
         change.discard = true;
-        zvkpu.sync.transition(self.native.cmd, &.{change});
+        self.native.transition(&.{change});
     }
 
     pub fn copyBuffer(
@@ -1070,7 +1083,7 @@ pub const Encoder = struct {
         // Only fragment shaders can write buffers, and `setBindGroup` tells when they do.
         self.recorder.use(self.native.cmd, Scope.draw.with(.indirect).with(.index), fragment_writes);
         self.recorder.writes = .none;
-        zvkpu.sync.transition(self.native.cmd, pass.moved[0..pass.moved_count]);
+        self.native.transition(pass.moved[0..pass.moved_count]);
         self.native.beginRendering(.{ .extent = extent, .colors = colors[0..what.colors.len], .depth = depth });
         pass.setViewport(.{ .width = @floatFromInt(extent.width), .height = @floatFromInt(extent.height) });
         pass.setScissor(.{ .width = extent.width, .height = extent.height });
@@ -1079,7 +1092,7 @@ pub const Encoder = struct {
     }
 
     fn move(self: *Encoder, texture: *const Texture, from: ImageUse, to: ImageUse) void {
-        zvkpu.sync.transition(self.native.cmd, &.{texture.image.barrier(from, to)});
+        self.native.transition(&.{texture.image.barrier(from, to)});
     }
 
     /// Names and measures what is recorded until `close`. Null without a label.
@@ -1149,7 +1162,7 @@ pub const RenderPass = struct {
             std.mem.swap(ImageUse, &change.from, &change.to);
             change.discard = false;
         }
-        zvkpu.sync.transition(self.encoder.native.cmd, self.moved[0..self.moved_count]);
+        self.encoder.native.transition(self.moved[0..self.moved_count]);
         self.encoder.close(self.label);
     }
 

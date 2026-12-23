@@ -1,4 +1,4 @@
-//! Scratch executable (`zig build run`): draws one triangle, without a window, on every backend of this build. The code
+//! The demo (`zig build run`): draws one triangle, without a window, on every backend of this build. The code
 //! is the same for all of them.
 
 const std = @import("std");

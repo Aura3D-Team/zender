@@ -1,16 +1,30 @@
 # zender
 
-The layer between an app and a GPU API: what `IRenderer` was in the C++ Aura3D, without the engine parts. An app is written once against `zender.Gpu(Backend)` and runs on Vulkan and on WebGPU, both through zvkpu. The backend is a comptime parameter, so calls go straight to it. `gpu.native()` returns the backend itself.
+One interface to draw and compute with, for Vulkan and WebGPU. Write an app once against `zender.Gpu(Backend)`; the backend is a comptime parameter, so calls go straight to it and nothing is dispatched at runtime. Shaders are WGSL everywhere: for Vulkan the build translates them.
 
-Shaders are WGSL, for every backend. The build translates them to SPIR-V for Vulkan.
+- **Everything a renderer needs:** buffers, textures, bind groups, graphics and compute pipelines, passes, indirect draws, mips, uploads per frame, readback, GPU timing, windows.
+- **No barriers, no layouts, no lifetimes to track.** Destroying an object is safe at any time: the GPU finishes with it first.
+- **More where the GPU has more:** mesh shaders, ray queries, a table of all textures, GPU-written draw counts. Using one on a backend without it is a compile error that names the feature.
+- **Shader reload** while the app runs, in debug builds.
+- **Not hidden:** `gpu.native()` is the backend itself.
+
+It knows no meshes, materials, cameras or interfaces: those are [aura3d](https://github.com/Aura3D-Team/aura3d)'s.
+
+| | `backend.Vulkan` | `backend.Wgpu` |
+|---|---|---|
+| Runs on | Linux. Cross-compiles for Windows and Android | Linux. Cross-compiles for Windows and Android; macOS not tried |
+| Needs | Vulkan 1.3 | Vulkan, D3D12, Metal or OpenGL |
+| Mesh shaders, ray queries, texture table, indirect count | yes | no |
+
+## Example
 
 ```zig
-const Gpu = zender.Gpu(Backend);
+const Gpu = zender.Gpu(zender.backend.Vulkan);
 var gpu: Gpu = try .init(allocator, io, .{});
 defer gpu.deinit();
 
 const pipeline = try gpu.createGraphicsPipeline(.{
-    .shader = shaders.triangle, // src/shaders/triangle.wgsl, see `addShaders` in build.zig
+    .shader = shaders.triangle, // from src/shaders/triangle.wgsl, see below
     .raster = .{ .colors = &.{.{ .format = .rgba8_unorm }} },
 });
 const target = try gpu.createTexture(.{ .format = .rgba8_unorm, .width = 640, .height = 480, .target = true });
@@ -23,18 +37,44 @@ pass.end();
 try gpu.endFrame();
 ```
 
+## Use it
+
+```sh
+zig fetch --save git+https://github.com/Aura3D-Team/zender#v0.1.0
+```
+
+```zig
+// build.zig
+const zender = b.dependency("zender", .{ .target = target, .optimize = optimize }).module("zender");
+exe.root_module.addImport("zender", zender);
+// One zender.Shader per file: shaders.triangle.
+exe.root_module.addImport("shaders", @import("zender").addShaders(b, zender, .{
+    .files = &.{"src/shaders/triangle.wgsl"},
+}));
+```
+
+A line `// #include "common.wgsl"` in a shader is replaced by that file.
+
 ## Build
 
-Needs Zig 0.17.1 and zvkpu next to this repository. Shaders for Vulkan need [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga): the first build compiles it with `cargo`, or pass your own with `-Dnaga=<path>` (naga-cli 31.0.1).
+Needs Zig 0.17.1. Shaders for Vulkan need [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) 31.0.1: the first build compiles it with `cargo`, or pass your own. A clone of this repository also needs zvkpu and zlinter in folders next to it.
 
 | Command | |
 |---|---|
-| `zig build run` | draws a triangle in the terminal, on every backend of the build |
+| `zig build run` | draws a triangle in the terminal, on every backend |
 | `zig build test` | tests that need no GPU |
-| `zig build test-gpu` | the same compute job on every backend |
-| `-Dvulkan=false` | leaves out the Vulkan backend |
+| `zig build test-leaks` | the tests again, with each allocation failing in turn: nothing may leak or crash |
+| `zig build test-gpu` | draws and computes on every backend, with each feature, and checks what comes out |
+| `zig build docs` | API documentation, in `zig-out/docs` |
+| `zig build lint` | check the code against the standard. `-- --fix` formats it |
+| `-Dnaga=<path>` | a naga-cli of your own |
+| `-Dvulkan=false` | leaves out the Vulkan backend, and with it naga |
+| `-Dtarget=...`, `-Dandroid_ndk=<path>` | cross-compiles, as in zvkpu |
 
-With [zui](../zui) next to this repository too, the module `zui_zender` draws its interfaces: `@import("zui_zender").Painter(Gpu)`. Take zui from zender's dependency, with the same `target` and `optimize`.
+## More
 
-- [docs/LAYOUT.md](docs/LAYOUT.md): code organization, the backends, and shaders
-- [PROJECT_STANDARDS.md](PROJECT_STANDARDS.md): naming, layout and the other conventions
+- [docs/LAYOUT.md](docs/LAYOUT.md): how the code is organized, how to add a backend, shaders, design rules
+- [CHANGELOG.md](CHANGELOG.md)
+- [PROJECT_STANDARDS.md](https://github.com/Aura3D-Team/zlinter/blob/main/PROJECT_STANDARDS.md): conventions of the code, in zlinter
+
+Licensed under [Apache-2.0](LICENSE).

@@ -23,4 +23,5 @@ pub const TextureIndex = enum(u32) {
 /// From `gpu.samplerIndex`.
 pub const SamplerIndex = enum(u32) { _ };
 
+/// The layout is for pipelines, the group for passes.
 pub const TextureTable = struct { layout: Handle(.bind_group_layout), group: Handle(.bind_group) };

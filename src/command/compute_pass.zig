@@ -1,3 +1,5 @@
+//! The pass that runs compute shaders: see `Encoder.computePass`.
+
 const handles = @import("../handle.zig");
 const indirect = @import("indirect.zig");
 
@@ -13,11 +15,13 @@ pub fn ComputePass(comptime Backend: type) type {
         /// Of the pipeline that is set.
         workgroup_size: [3]u32 = .{ 1, 1, 1 },
 
+        /// Ends the pass. Only then may the encoder open another one.
         pub fn end(self: *Self) void {
             self.native.end();
             self.* = undefined;
         }
 
+        /// For the dispatches that follow.
         pub fn setPipeline(self: *Self, pipeline: Handle(.compute_pipeline)) handles.Error!void {
             const object = try self.resources.get(pipeline);
             self.workgroup_size = object.workgroup_size;
@@ -34,6 +38,7 @@ pub fn ComputePass(comptime Backend: type) type {
             self.native.setBindGroup(index, try self.resources.get(group), offsets);
         }
 
+        /// Runs that many workgroups, each as large as the shader says.
         pub fn dispatch(self: *Self, groups: indirect.DispatchArgs) void {
             self.native.dispatch(groups);
         }

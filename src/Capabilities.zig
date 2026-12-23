@@ -14,8 +14,10 @@ mesh_shaders: bool = false,
 /// Optional on the GPU: ask `gpu.supports`.
 ray_queries: bool = false,
 
+/// The name of one.
 pub const Feature = std.meta.FieldEnum(Capabilities);
 
+/// How much a backend can do, in one word.
 pub const Tier = enum {
     /// Has at least the texture table.
     modern,
@@ -27,6 +29,7 @@ pub const Tier = enum {
 /// backend fits all.
 pub const alignment = 256;
 
+/// `modern` or `portable`, for messages and for choosing between two renderers.
 pub fn tier(self: Capabilities) Tier {
     return if (self.texture_table) .modern else .portable;
 }

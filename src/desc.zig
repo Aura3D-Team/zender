@@ -20,6 +20,7 @@ pub const Device = struct {
     timings: bool = false,
 };
 
+/// Who writes the memory and who reads it.
 pub const Memory = enum {
     /// Fast for the GPU. `gpu.writeBuffer` copies into it.
     gpu,
@@ -29,6 +30,7 @@ pub const Memory = enum {
     readback,
 };
 
+/// For `gpu.createBuffer`. Its use is not declared: any but a `readback` one can be bound, copied and drawn from.
 pub const Buffer = struct {
     /// In bytes. 0 for the size of `contents`.
     size: u64 = 0,
@@ -38,6 +40,7 @@ pub const Buffer = struct {
     label: []const u8 = "",
 };
 
+/// For `gpu.createTexture`.
 pub const Texture = struct {
     format: TextureFormat,
     width: u32,
@@ -88,6 +91,7 @@ pub const Region = struct {
 
 pub const Compare = enum { never, less, equal, less_or_equal, greater, not_equal, greater_or_equal, always };
 
+/// For `gpu.sampler`: how a shader reads between texels and past the edges.
 pub const Sampler = struct {
     filter: Filter = .linear,
     mipmap: Filter = .linear,
@@ -106,8 +110,10 @@ pub const Blend = struct {
     color: Equation,
     alpha: Equation,
 
+    /// How the source and the destination make one result.
     pub const Equation = struct { source: Factor, destination: Factor, op: Op = .add };
     pub const Op = enum { add, subtract, reverse_subtract, min, max };
+    /// `src` is what the shader gives, `dst` what the target holds.
     pub const Factor = enum {
         zero,
         one,
@@ -134,12 +140,14 @@ pub const Blend = struct {
     pub const additive: Blend = .{ .color = add, .alpha = add };
 };
 
+/// One color attachment, as a pipeline writes it.
 pub const ColorTarget = struct {
     format: TextureFormat,
     /// Null overwrites.
     blend: ?Blend = null,
 };
 
+/// How a pipeline tests and writes depth.
 pub const Depth = struct {
     format: TextureFormat = .depth32_float,
     write: bool = true,
@@ -193,6 +201,7 @@ pub const MeshPipeline = struct {
     label: []const u8 = "",
 };
 
+/// For `gpu.createComputePipeline`.
 pub const ComputePipeline = struct {
     shader: Shader,
     entry: [:0]const u8 = "main",
@@ -213,6 +222,7 @@ pub fn Load(comptime Value: type) type {
     };
 }
 
+/// One texture a pass draws colors into, made with `target`.
 pub const ColorAttachment = struct {
     texture: Handle(.texture),
     mip: u32 = 0,
@@ -224,6 +234,7 @@ pub const ColorAttachment = struct {
     resolve: ?Handle(.texture) = null,
 };
 
+/// The texture that holds a pass's depth.
 pub const DepthAttachment = struct {
     texture: Handle(.texture),
     mip: u32 = 0,
@@ -232,6 +243,7 @@ pub const DepthAttachment = struct {
     store: bool = false,
 };
 
+/// For `encoder.renderPass`. All attachments have the same size and samples.
 pub const RenderPass = struct {
     colors: []const ColorAttachment = &.{},
     depth: ?DepthAttachment = null,

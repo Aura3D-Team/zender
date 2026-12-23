@@ -1,0 +1,17 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  zig:
+    # The standard, unit tests, Windows and Android builds, and the GPU tests on lavapipe, against the main of the
+    # repositories build.zig.zon reaches by path.
+    uses: Aura3D-Team/aura3d/.github/workflows/zig.yml@main
+    with:
+      siblings: zlinter zvkpu
+      build-args: -Dnaga=/usr/local/bin/naga
+      gpu-tests: true
+    secrets: inherit

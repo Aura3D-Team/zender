@@ -25,7 +25,10 @@ const handles = @import("handle.zig");
 const command = @import("command.zig");
 const modern = @import("modern.zig");
 const bind_group = @import("bind_group.zig");
+const Reloader = @import("Reloader.zig");
+const Shader = @import("shader.zig").Shader;
 const surface = @import("surface.zig");
+const Rows = @import("format.zig").Rows;
 const TextureFormat = @import("format.zig").TextureFormat;
 
 const Handle = handles.Handle;
@@ -50,10 +53,12 @@ pub fn Gpu(comptime Backend: type) type {
         surface_texture: Handle(.texture),
         is_acquired: bool,
         texture_table: if (capabilities.texture_table) modern.texture_table.TextureTable else void,
+        reloader: Reloader,
         allocator: std.mem.Allocator,
 
         const CachedSampler = struct { options: desc.Sampler, handle: Handle(.sampler) };
 
+        /// What `init` takes.
         pub const Options = struct {
             device: desc.Device = .{},
             /// In bytes, for what `upload` and `alloc` hand out in the frames in flight. A multiple of
@@ -88,6 +93,7 @@ pub fn Gpu(comptime Backend: type) type {
                 .surface_texture = .none,
                 .is_acquired = false,
                 .texture_table = undefined,
+                .reloader = .init(allocator),
                 .allocator = allocator,
             };
             errdefer self.resources.deinit(allocator, backend);
@@ -110,6 +116,7 @@ pub fn Gpu(comptime Backend: type) type {
                     .contents = &.{ 255, 0, 255, 255 },
                     .label = "missing",
                 });
+                // lint: allow(missing_errdefer) `resources` owns every texture
                 std.debug.assert(try self.textureIndex(missing) == .missing);
             }
             return self;
@@ -121,6 +128,7 @@ pub fn Gpu(comptime Backend: type) type {
             self.frames.deinit();
             self.resources.deinit(self.allocator, self.backend);
             self.samplers.deinit(self.allocator);
+            self.reloader.deinit();
             self.backend.deinit();
             self.allocator.destroy(self.backend);
             self.* = undefined;
@@ -136,12 +144,14 @@ pub fn Gpu(comptime Backend: type) type {
             return @field(capabilities, @tagName(feature)) and self.backend.supports(feature);
         }
 
+        /// Whether shaders can sample or write the format, or passes draw into it.
         pub fn supportsFormat(self: *const Self, format: TextureFormat, use: enum { sampled, storage, target }) bool {
             return self.backend.supportsFormat(format, @tagName(use));
         }
 
         // Resources
 
+        /// With its contents, which may be freed right after. Destroy it with `destroy`.
         pub fn createBuffer(self: *Self, what: desc.Buffer) !Handle(.buffer) {
             var sized = what;
             sized.size = std.mem.alignForward(u64, if (what.size > 0) what.size else what.contents.len, 4);
@@ -226,7 +236,7 @@ pub fn Gpu(comptime Backend: type) type {
             /// What `finishRead` writes, in bytes.
             size: u64,
             /// Null for buffers.
-            rows: ?@import("format.zig").Rows,
+            rows: ?Rows,
         };
 
         /// Copies `size` bytes for the CPU after the work recorded in `encoder` so far. Never waits, so it works on the
@@ -296,6 +306,7 @@ pub fn Gpu(comptime Backend: type) type {
         /// Makes every mip level from level 0, after the uploads so far. The texture needs `sampled` and `target`.
         pub fn generateMips(self: *Self, handle: Handle(.texture)) !void {
             const texture = try self.resources.get(handle);
+            std.debug.assert(texture.info.sampled and texture.info.target);
             try self.frames.open(self.backend, &self.resources);
             try (try self.frames.uploads(self.backend)).generateMips(texture);
         }
@@ -324,6 +335,7 @@ pub fn Gpu(comptime Backend: type) type {
             return handle;
         }
 
+        /// Where shaders find the sampler in the table. Modern tier.
         pub fn samplerIndex(
             self: *const Self,
             handle: Handle(.sampler),
@@ -334,18 +346,52 @@ pub fn Gpu(comptime Backend: type) type {
 
         /// Compiles the shaders, which takes long: at load time, not during a frame.
         pub fn createGraphicsPipeline(self: *Self, what: desc.GraphicsPipeline) !Handle(.graphics_pipeline) {
-            return self.add(.graphics_pipeline, Backend.createGraphics, .{ &self.resources, what });
+            return self.addPipeline(.graphics, .graphics_pipeline, Backend.createGraphics, what);
         }
 
         /// Modern tier, and only where `supports(.mesh_shaders)`: otherwise `error.Unsupported`.
         pub fn createMeshPipeline(self: *Self, what: desc.MeshPipeline) !Handle(.graphics_pipeline) {
             comptime Capabilities.require(Backend, .mesh_shaders);
             if (!self.supports(.mesh_shaders)) return error.Unsupported;
-            return self.add(.graphics_pipeline, Backend.createMesh, .{ &self.resources, what });
+            return self.addPipeline(.mesh, .graphics_pipeline, Backend.createMesh, what);
         }
 
+        /// Compiles the shader, which takes long: at load time, not during a frame.
         pub fn createComputePipeline(self: *Self, what: desc.ComputePipeline) !Handle(.compute_pipeline) {
-            return self.add(.compute_pipeline, Backend.createCompute, .{ &self.resources, what });
+            return self.addPipeline(.compute, .compute_pipeline, Backend.createCompute, what);
+        }
+
+        /// Makes every pipeline from `source` again with `code`, which may go afterwards. Their handles stay, and frames
+        /// in flight finish with the old ones. On an error the ones not made yet stay as they were. Not during a frame.
+        /// Returns how many there were.
+        pub fn reloadShader(self: *Self, source: *const Shader.Source, code: Shader) !usize {
+            std.debug.assert(!self.frames.is_recording);
+            var count: usize = 0;
+            for (self.reloader.records.items) |record| switch (record) {
+                inline else => |known, kind| {
+                    if (known.what.shader.source != source) continue;
+                    var what = known.what;
+                    what.shader = code;
+                    // Destroyed since.
+                    _ = self.resources.get(known.handle) catch continue;
+                    const pool = @TypeOf(known.handle).kind;
+                    const create = switch (kind) {
+                        .graphics => Backend.createGraphics,
+                        .mesh => if (capabilities.mesh_shaders) Backend.createMesh else unreachable, // none was made
+                        .compute => Backend.createCompute,
+                    };
+                    const fresh = try self.add(pool, create, .{ &self.resources, what });
+                    // The old one leaves under the new handle.
+                    std.mem.swap(
+                        handles.Resources(Backend).Object(pool),
+                        try self.resources.get(fresh),
+                        try self.resources.get(known.handle),
+                    );
+                    try self.destroy(fresh);
+                    count += 1;
+                },
+            };
+            return count;
         }
 
         /// Builds it with the next submission. The buffers must live until then. Modern tier, and only where
@@ -505,6 +551,20 @@ pub fn Gpu(comptime Backend: type) type {
             return pool.add(try @call(.auto, create, .{self.backend} ++ args));
         }
 
+        /// Creates a pipeline and remembers how, for `reloadShader`.
+        fn addPipeline(
+            self: *Self,
+            comptime record: std.meta.Tag(Reloader.Record),
+            comptime kind: handles.Kind,
+            comptime create: anytype,
+            what: anytype,
+        ) !Handle(kind) {
+            const handle = try self.add(kind, create, .{ &self.resources, what });
+            errdefer self.destroy(handle) catch {};
+            try self.reloader.remember(record, handle, what);
+            return handle;
+        }
+
         fn createAcceleration(self: *Self, what: modern.ray_query.Source) !Handle(.acceleration) {
             comptime Capabilities.require(Backend, .ray_queries);
             if (!self.supports(.ray_queries)) return error.Unsupported;
@@ -573,7 +633,7 @@ pub fn Gpu(comptime Backend: type) type {
             self: *const Self,
             handle: Handle(.texture),
             region: desc.Region,
-        ) handles.Error!struct { [3]u32, @import("format.zig").Rows } {
+        ) handles.Error!struct { [3]u32, Rows } {
             const info = &(try self.resources.get(handle)).info;
             const size = region.size orelse info.mipSize(region.mip);
             return .{ size, info.format.rows(size[0], size[1]) };

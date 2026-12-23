@@ -41,6 +41,7 @@ pub const TextureFormat = enum {
         };
     }
 
+    /// A block is one texel, or 4x4 of them in compressed formats.
     pub fn bytesPerBlock(format: TextureFormat) u32 {
         return switch (format) {
             .r8_unorm => 1,
@@ -52,6 +53,7 @@ pub const TextureFormat = enum {
         };
     }
 
+    /// Whether it holds depth, for `DepthAttachment` and shadow maps.
     pub fn isDepth(format: TextureFormat) bool {
         return format == .depth32_float;
     }

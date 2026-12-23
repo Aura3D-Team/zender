@@ -14,6 +14,7 @@ pub const Ring = struct {
     /// Everything before it was sent to the GPU.
     sent: u64 = 0,
 
+    /// Bytes of the buffer.
     pub const Range = struct { offset: u64, size: u64 };
 
     /// The offset of `size` bytes, or null when the ring is full. Never wraps around inside one allocation.

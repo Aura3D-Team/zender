@@ -122,6 +122,7 @@ pub fn init(self: *Null, allocator: std.mem.Allocator, _: std.Io, device: desc.D
 }
 
 pub fn deinit(self: *Null) void {
+    self.timings.deinit(self.allocator);
     self.commands.deinit(self.allocator);
     self.* = undefined;
 }

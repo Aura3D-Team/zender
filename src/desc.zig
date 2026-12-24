@@ -251,5 +251,11 @@ pub const RenderPass = struct {
     label: [:0]const u8 = "",
 };
 
-/// How long one labeled pass took on the GPU.
-pub const Timing = @import("zvkpu").Profiler.Result;
+/// How long one labeled pass took on the GPU. Those inside it follow, with a higher `depth`.
+pub const Timing = struct {
+    name: []const u8,
+    depth: u32,
+    /// Since the start of the frame's first pass.
+    start_ns: u64,
+    duration_ns: u64,
+};

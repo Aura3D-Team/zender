@@ -1,4 +1,4 @@
-//! Steps: `zig build` (library checks and the demo), `run`, `test`, `test-leaks`, `test-gpu`, `docs`, `lint`.
+//! Steps: `zig build` (compiles the tests), `test`, `test-leaks`, `docs`, `lint`.
 //! Module for others: `zender`. For their `build.zig`: `addShaders`.
 
 const std = @import("std");
@@ -6,49 +6,35 @@ const std = @import("std");
 /// The compiler that makes SPIR-V from WGSL: https://github.com/gfx-rs/wgpu/tree/trunk/naga
 const naga_version = "31.0.1";
 
-pub fn build(b: *std.Build) !void {
+pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const with_vulkan = b.option(bool, "vulkan", "Build the Vulkan backend (default: true)") orelse true;
+    const with_spirv = b.option(bool, "spirv", "Translate shaders to SPIR-V too, which Vulkan needs (default: true)") orelse true;
     const naga = b.option([]const u8, "naga", "Path of naga-cli " ++ naga_version ++ ", instead of a build by cargo");
-    const ndk = b.option(
-        []const u8,
-        "android_ndk",
-        "The Android NDK, needed for Android targets (default: $ANDROID_NDK_HOME)",
-    ) orelse b.graph.environ_map.get("ANDROID_NDK_HOME");
 
     const zender = b.addModule("zender", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "zvkpu", .module = zvkpu: {
-            const dependency = if (ndk) |path|
-                b.dependency("zvkpu", .{ .target = target, .optimize = optimize, .android_ndk = path })
-            else
-                b.dependency("zvkpu", .{ .target = target, .optimize = optimize });
-            break :zvkpu dependency.module("zvkpu");
-        } }},
     });
     const options = b.addOptions();
     // Named after the package: Zig refuses two packages whose options are the same file.
     options.addOption([]const u8, "zender_version", @import("build.zig.zon").version);
-    options.addOption(bool, "vulkan", with_vulkan);
     zender.addOptions("build_options", options);
-    addShaderTools(b, if (!with_vulkan) .none else if (naga) |path| .{ .given = path } else .cargo);
+    addShaderTools(b, if (!with_spirv) .none else if (naga) |path| .{ .given = path } else .cargo);
 
-    const programs: Programs = .{ .b = b, .zender = zender, .libc = try @import("zvkpu").androidLibc(b, target, ndk) };
-    const demo = programs.finish(b.addExecutable(.{
-        .name = "zender",
-        .root_module = programs.module("src/main.zig", &.{"src/shaders/triangle.wgsl"}),
-    }));
-    b.installArtifact(demo);
-    b.step("run", "Draw a triangle in the terminal, on every backend").dependOn(&b.addRunArtifact(demo).step);
-
-    const test_step = b.step("test", "Run the tests that need no GPU");
-    const test_roots = [_]*std.Build.Module{ zender, programs.module("tests/null_frame.zig", &.{}) };
-    for (test_roots) |root| programs.addTests(test_step, root, null);
-    const gpu_step = b.step("test-gpu", "Draw and compute on every backend, and check what comes out");
-    programs.addTests(gpu_step, programs.module("tests/gpu.zig", &.{ "tests/shaders/doubles.wgsl", "tests/shaders/rects.wgsl", "tests/shaders/table.wgsl", "tests/shaders/mesh.wgsl", "tests/shaders/rays.wgsl" }), null);
+    const test_roots = [_]*std.Build.Module{ zender, b.createModule(.{
+        .root_source_file = b.path("tests/null_frame.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "zender", .module = zender }},
+    }) };
+    const test_step = b.step("test", "Run the tests");
+    for (test_roots) |root| {
+        const tests = b.addTest(.{ .root_module = root });
+        test_step.dependOn(&b.addRunArtifact(tests).step);
+        b.getInstallStep().dependOn(&tests.step);
+    }
 
     const docs = b.addInstallDirectory(.{
         .source_dir = b.addLibrary(.{ .name = "zender", .root_module = zender }).getEmittedDocs(),
@@ -63,7 +49,10 @@ pub fn build(b: *std.Build) !void {
         b.step("lint", "Check the code against PROJECT_STANDARDS.md (-- --fix formats it)").dependOn(&lint.step);
 
         const leaks_step = b.step("test-leaks", "Run the tests with each allocation failing in turn");
-        for (test_roots) |root| programs.addTests(leaks_step, root, .{ .path = zlinter.namedLazyPath("leak_runner"), .mode = .simple });
+        for (test_roots) |root| leaks_step.dependOn(&b.addRunArtifact(b.addTest(.{
+            .root_module = root,
+            .test_runner = .{ .path = zlinter.namedLazyPath("leak_runner"), .mode = .simple },
+        })).step);
     };
 }
 
@@ -87,7 +76,7 @@ pub const Shaders = struct {
 pub fn addShaders(b: *std.Build, zender: *std.Build.Module, shaders: Shaders) *std.Build.Module {
     const arena = b.graph.arena;
     const tool = zender.owner.named_lazy_paths.get("wgsl").?;
-    // Only there when the Vulkan backend is.
+    // Not there with `-Dspirv=false`.
     const naga = zender.owner.named_lazy_paths.get("naga");
     // For `Gpu.reloadShader`. Not for release builds: these are paths of this machine.
     const can_reload = (zender.optimize orelse .debug) == .debug and zender.resolved_target.?.query.isNative();
@@ -165,35 +154,3 @@ fn addShaderTools(b: *std.Build, naga: union(enum) { none, given: []const u8, ca
         install.removeEnvironmentVariable(name);
     b.addNamedLazyPath("naga", root.path(b, if (b.graph.host.result.os.tag == .windows) "bin/naga.exe" else "bin/naga"));
 }
-
-/// Everything here that is run, set up alike.
-const Programs = struct {
-    b: *std.Build,
-    zender: *std.Build.Module,
-    libc: ?std.Build.LazyPath,
-
-    fn module(self: Programs, path: []const u8, shaders: []const []const u8) *std.Build.Module {
-        return self.b.createModule(.{
-            .root_source_file = self.b.path(path),
-            .target = self.zender.resolved_target,
-            .optimize = self.zender.optimize,
-            .imports = &.{
-                .{ .name = "zender", .module = self.zender },
-                .{ .name = "shaders", .module = addShaders(self.b, self.zender, .{ .files = shaders }) },
-            },
-        });
-    }
-
-    fn finish(self: Programs, compile: *std.Build.Step.Compile) *std.Build.Step.Compile {
-        compile.setLibCFile(self.libc);
-        // Bionic links only dynamically. Elsewhere Zig chooses.
-        if (self.libc != null) compile.linkage = .dynamic;
-        return compile;
-    }
-
-    /// Null is Zig's own runner.
-    fn addTests(self: Programs, step: *std.Build.Step, root: *std.Build.Module, runner: ?std.Build.Step.Compile.TestRunner) void {
-        const tests = self.finish(self.b.addTest(.{ .root_module = root, .test_runner = runner }));
-        step.dependOn(&self.b.addRunArtifact(tests).step);
-    }
-};

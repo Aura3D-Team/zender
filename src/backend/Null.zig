@@ -36,7 +36,7 @@ submissions: u64,
 /// Of the next texture or sampler.
 next_index: u32,
 window: ?surface.Window,
-timings: []const desc.Timing,
+timings: std.ArrayList(desc.Timing),
 /// Failures to come, for testing the code that handles them. Change them at any time: `gpu.native().faults`.
 faults: Faults,
 /// For good, as on a real GPU.
@@ -115,7 +115,7 @@ pub fn init(self: *Null, allocator: std.mem.Allocator, _: std.Io, device: desc.D
         .submissions = 0,
         .next_index = 0,
         .window = device.window,
-        .timings = &.{},
+        .timings = .empty,
         .faults = .{},
         .is_lost = false,
     };

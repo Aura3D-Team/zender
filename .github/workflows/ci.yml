@@ -7,11 +7,9 @@ on:
 
 jobs:
   zig:
-    # The standard, unit tests, Windows and Android builds, and the GPU tests on lavapipe, against the main of the
-    # repositories build.zig.zon reaches by path.
+    # The standard, the tests, and the Windows, Android and WebAssembly builds. aura3d has the tests that draw, with the backends.
     uses: Aura3D-Team/aura3d/.github/workflows/zig.yml@main
     with:
-      siblings: zlinter zvkpu
       build-args: -Dnaga=/usr/local/bin/naga
-      gpu-tests: true
+      targets: x86_64-windows-gnu aarch64-linux-android wasm32-wasi
     secrets: inherit

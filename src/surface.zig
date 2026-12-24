@@ -1,5 +1,7 @@
 //! The window, as plain handles. zender opens none: the app has GLFW, SDL or its own code for that.
 
+const builtin = @import("builtin");
+
 const TextureFormat = @import("format.zig").TextureFormat;
 
 /// What a window may show, in order of preference. Every system offers one of them.
@@ -7,7 +9,18 @@ pub const formats = [_]TextureFormat{ .bgra8_srgb, .rgba8_srgb, .bgra8_unorm, .r
 
 /// What the system calls the window. Android takes its window away in the background: `gpu.closeWindow` then,
 /// `gpu.openWindow` later.
-pub const NativeWindow = @import("zvkpu").surface.NativeWindow;
+pub const NativeWindow = union(enum) {
+    wayland: struct { display: *anyopaque, surface: *anyopaque },
+    xlib: struct { display: *anyopaque, window: c_ulong },
+    xcb: struct { connection: *anyopaque, window: u32 },
+    win32: struct { hinstance: *anyopaque, hwnd: *anyopaque },
+    /// An `ANativeWindow`.
+    android: *anyopaque,
+    /// A `CAMetalLayer`.
+    metal_layer: *anyopaque,
+    /// The CSS selector of a page's canvas, such as `#canvas`. Only on the web.
+    canvas: if (builtin.os.tag == .emscripten) []const u8 else noreturn,
+};
 
 /// What presenting is for. The backend takes the closest mode the system has.
 pub const PresentMode = enum {

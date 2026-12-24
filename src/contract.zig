@@ -8,6 +8,8 @@
 //! - `map` waits for the GPU; `tryMap` never does, and returns null until the submission with the ticket is done.
 //! - `initTexture` is recorded once per new texture, before any other use, and once per acquired window image.
 //! - Each pass, dispatch and copy sees what those before it wrote, also in earlier encoders and submissions.
+//! - `timings` is a field, a `std.ArrayList(desc.Timing)`: the passes of an earlier frame, brought up to date by
+//!   `beginSlot`. Empty unless `desc.Device.timings` asked for them.
 //! - Uploads, frames, handles and deferred destruction are zender's. A backend only translates.
 //! - Errors every backend names alike: `OutOfMemory`, `DeviceLost`, `SurfaceLost`, and from `init` `NoAdapter`, when
 //!   this machine cannot run the backend.
@@ -30,6 +32,7 @@ pub fn check(comptime Backend: type) void {
         "openWindow",            "closeWindow",     "resize",        "surfaceFormat", "acquire",
         "present",
     });
+    if (!@hasField(Backend, "timings")) @compileError(@typeName(Backend) ++ " is missing the field `timings`: see contract.zig");
     for (
         .{ "Buffer", "Texture", "Sampler", "GraphicsPipeline", "ComputePipeline", "BindGroupLayout", "BindGroup" },
     ) |name|

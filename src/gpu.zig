@@ -1,7 +1,7 @@
 //! The type every app uses. The backend is a comptime parameter, so each call goes straight to it.
 //!
 //! ```zig
-//! const Gpu = zender.Gpu(zender.backend.Vulkan);
+//! const Gpu = zender.Gpu(Backend); // from another package, or your own
 //! var gpu: Gpu = try .init(allocator, io, .{});
 //! defer gpu.deinit();
 //!
@@ -494,7 +494,7 @@ pub fn Gpu(comptime Backend: type) type {
         /// How long the labeled passes of an earlier frame took, in the order they ran. Empty without
         /// `desc.Device.timings`. Valid until the next `beginFrame`.
         pub fn timings(self: *const Self) []const desc.Timing {
-            return self.backend.timings;
+            return self.backend.timings.items;
         }
 
         /// Waits for all that was submitted.

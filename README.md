@@ -1,6 +1,8 @@
 # zender
 
-One interface to draw and compute with, for Vulkan and WebGPU. Write an app once against `zender.Gpu(Backend)`; the backend is a comptime parameter, so calls go straight to it and nothing is dispatched at runtime. Shaders are WGSL everywhere: for Vulkan the build translates them.
+One interface to draw and compute with, whatever GPU layer is below. Write an app once against `zender.Gpu(Backend)`; the backend is a comptime parameter, so calls go straight to it and nothing is dispatched at runtime. Shaders are WGSL everywhere: for Vulkan the build translates them.
+
+zender depends on no other package. A backend is any type with the functions of [contract.zig](src/contract.zig): take one that exists, or write your own in your app.
 
 - **Everything a renderer needs:** buffers, textures, bind groups, graphics and compute pipelines, passes, indirect draws, mips, uploads per frame, readback, GPU timing, windows.
 - **No barriers, no layouts, no lifetimes to track.** Destroying an object is safe at any time: the GPU finishes with it first.
@@ -10,16 +12,16 @@ One interface to draw and compute with, for Vulkan and WebGPU. Write an app once
 
 It knows no meshes, materials, cameras or interfaces: those are [aura3d](https://github.com/Aura3D-Team/aura3d)'s.
 
-| | `backend.Vulkan` | `backend.Wgpu` |
+| Backend | From | Draws with |
 |---|---|---|
-| Runs on | Linux. Cross-compiles for Windows and Android | Linux. Cross-compiles for Windows and Android; macOS not tried |
-| Needs | Vulkan 1.3 | Vulkan, D3D12, Metal or OpenGL |
-| Mesh shaders, ray queries, texture table, indirect count | yes | no |
+| `aura3d.backend.Vulkan` | [aura3d](https://github.com/Aura3D-Team/aura3d), over [zvkpu](https://github.com/Aura3D-Team/zvkpu) | Vulkan 1.3. Has mesh shaders, ray queries, the texture table and indirect counts |
+| `aura3d.backend.Wgpu` | the same | WebGPU: Vulkan, D3D12, Metal or OpenGL, and in the browser |
+| `zender.backend.Null` | here | nothing: it remembers what it was asked, for tests |
 
 ## Example
 
 ```zig
-const Gpu = zender.Gpu(zender.backend.Vulkan);
+const Gpu = zender.Gpu(@import("aura3d").backend.Vulkan);
 var gpu: Gpu = try .init(allocator, io, .{});
 defer gpu.deinit();
 
@@ -40,7 +42,7 @@ try gpu.endFrame();
 ## Use it
 
 ```sh
-zig fetch --save git+https://github.com/Aura3D-Team/zender#v0.1.0
+zig fetch --save git+https://github.com/Aura3D-Team/zender
 ```
 
 ```zig
@@ -57,23 +59,20 @@ A line `// #include "common.wgsl"` in a shader is replaced by that file.
 
 ## Build
 
-Needs Zig 0.17.1. Shaders for Vulkan need [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) 31.0.1: the first build compiles it with `cargo`, or pass your own. A clone of this repository also needs zvkpu and zlinter in folders next to it.
+Needs Zig 0.17.1. Shaders for Vulkan need [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) 31.0.1: the first build compiles it with `cargo`, or pass your own.
 
 | Command | |
 |---|---|
-| `zig build run` | draws a triangle in the terminal, on every backend |
-| `zig build test` | tests that need no GPU |
+| `zig build test` | the tests. Those that draw are where the backends are: `zig build test-gpu` in aura3d |
 | `zig build test-leaks` | the tests again, with each allocation failing in turn: nothing may leak or crash |
-| `zig build test-gpu` | draws and computes on every backend, with each feature, and checks what comes out |
 | `zig build docs` | API documentation, in `zig-out/docs` |
 | `zig build lint` | check the code against the standard. `-- --fix` formats it |
 | `-Dnaga=<path>` | a naga-cli of your own |
-| `-Dvulkan=false` | leaves out the Vulkan backend, and with it naga |
-| `-Dtarget=...`, `-Dandroid_ndk=<path>` | cross-compiles, as in zvkpu |
+| `-Dspirv=false` | leaves out the shaders for Vulkan, and with them naga |
 
 ## More
 
-- [docs/LAYOUT.md](docs/LAYOUT.md): how the code is organized, how to add a backend, shaders, design rules
+- [docs/LAYOUT.md](docs/LAYOUT.md): how the code is organized, how to write a backend, shaders, design rules
 - [CHANGELOG.md](CHANGELOG.md)
 - [PROJECT_STANDARDS.md](https://github.com/Aura3D-Team/zlinter/blob/main/PROJECT_STANDARDS.md): conventions of the code, in zlinter
 

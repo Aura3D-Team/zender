@@ -5,40 +5,43 @@ How code inside zender is organized. Names follow [PROJECT_STANDARDS.md](https:/
 ## Where zender sits
 
 ```
-examples -> Aura3D framework -> zender -> zvkpu (Vulkan)
-                                       -> zvkpu.wgpu (WebGPU: Metal, D3D12, Vulkan)
+app -> aura3d -> zender
+          └─> its backends -> zvkpu (Vulkan, WebGPU)
 ```
 
-zender knows nothing about the framework, zui or zound. Cameras, materials, meshes, lights and glTF belong to the framework. Interfaces are drawn over it like everything else: aura3d's `examples/common/Painter.zig` does so for zui.
+zender depends on no package, zvkpu included: a backend knows both sides, and lives outside.
 
-## One interface, several backends
+It knows nothing about the framework, zui or zound either. Cameras, materials, meshes, lights and glTF belong to the framework. Interfaces are drawn over it like everything else: aura3d's `examples/common/Painter.zig` does so for zui.
+
+## One interface, any backend
 
 | | Role |
 |---|---|
 | `Gpu(Backend)` in `gpu.zig` | what the app calls |
 | `contract.zig` | what a backend implements, checked at compile time |
-| `backend.available` | the backends of this build, best first |
+| `backend.Null` | the one that comes with zender, for tests |
 
 Buffers, textures, samplers, bind groups, pipelines, passes, copies, mips, uploads, readback, timings and the window work the same on every backend: Y points up, depth goes from 0 to 1, and counter-clockwise triangles face the viewer.
 
 What only some backends have is in `Capabilities`. Calling it on a backend without it is a compile error that names the feature.
 
-| | `backend.Vulkan` (modern tier) | `backend.Wgpu` (portable tier) |
-|---|---|---|
-| Targets | Linux, Windows, Android | Linux, Windows, macOS |
-| Texture table: every texture in one bind group | yes | no |
-| Indirect count | yes | no |
-| Mesh shaders, ray queries | if the GPU has them: `gpu.supports` | no |
+Each backend is of a tier: `modern` has at least the texture table, and `portable` is what WebGPU has. The two over zvkpu, one of each, are in aura3d's `src/backend/`.
 
-An app fixes the backend at compile time, or tries each of `backend.available` until one starts. `init` returns `error.NoAdapter` where a backend cannot run.
+An app fixes the backend at compile time, or tries several until one starts. `init` returns `error.NoAdapter` where a backend cannot run.
+
+## Writing a backend
+
+Any type that passes `contract.zig` is one, in any package:
 
 ```zig
-inline for (zender.backend.available) |Backend| {
-    if (App(Backend).init(allocator, io)) |app| return app.run() else |err| log.warn("{t}", .{err});
-}
+const MyBackend = @import("MyBackend.zig");
+const Gpu = zender.Gpu(MyBackend);
 ```
 
-A new backend is one file in `backend/` that passes `contract.zig`, and its line in `backend.zig`. Nothing else changes.
+1. Start from a copy of `backend/Null.zig`, the shortest one. Its imports become `zender.desc`, `zender.surface`, `zender.bind_group`, `zender.command`, `zender.handle` and so on: all a backend needs is public.
+2. The build names what is missing until the contract is met. The top of `contract.zig` says what each part has to do.
+3. Shaders arrive as WGSL and as SPIR-V, in `zender.Shader`. A layer that takes neither has to translate one of them.
+4. Copy aura3d's `tests/gpu.zig`, and let it draw with yours: it checks what comes out.
 
 ## Shaders
 
@@ -64,7 +67,6 @@ tools/
   wgsl.zig              # build tool: includes, then naga
 src/
   root.zig              # public face: re-exports
-  main.zig              # `zig build run`: one triangle on every backend
 
   gpu.zig               # Gpu(Backend): the main type
   Reloader.zig          # remembers how pipelines were made, for Gpu.reloadShader
@@ -79,10 +81,8 @@ src/
   frame.zig             # frames in flight, deferred destruction
   upload.zig            # per-frame ring for constants and staging data
 
-  backend.zig           # the backends of this build
+  backend.zig           # re-exports backend/
   backend/
-    Vulkan.zig          # over zvkpu
-    Wgpu.zig            # over zvkpu.wgpu
     Null.zig            # records commands, needs no GPU: for tests
 
   command.zig           # re-exports command/
@@ -97,11 +97,8 @@ src/
     texture_table.zig   # TextureIndex, SamplerIndex
     ray_query.zig       # acceleration structures
 
-  shaders/
-
 tests/
-  null_frame.zig        # no GPU
-  gpu.zig               # `zig build test-gpu`: every feature on every backend, read back
+  null_frame.zig        # a whole frame, without a GPU
 ```
 
 ## Layering inside zender
@@ -119,25 +116,23 @@ Capabilities, desc, bind_group, format, handle, shader and surface are plain dat
 backend/*  import that data, and the plain structs of command/, modern/ and frame
 ```
 
-A backend never imports `gpu.zig`. `gpu.zig` never imports a backend: it receives one.
+A backend never imports `gpu.zig`. `gpu.zig` never imports a backend: it receives one. Nothing here imports another package.
 
 ## Design rules specific to zender
 
 1. **Comptime dispatch.** No vtables between `Gpu` and its backend.
 2. **Two kinds of "supported".** `Capabilities` says what a backend implements, at compile time. `gpu.supports` says whether this user's GPU has it.
 3. **Nothing is hidden.** `gpu.native()` returns the backend.
-4. **Thin.** A backend only translates. Code that would help any Vulkan or WebGPU user goes to zvkpu. When it knows what a mesh or a material is, it goes to the framework.
+4. **Thin.** A backend only translates. Code that would help any user of the layer below goes there. When it knows what a mesh or a material is, it goes to the framework.
 5. **No windows.** `surface.zig` receives native handles.
-6. **No barriers in the interface.** WebGPU places its own. `backend/Vulkan.zig` places coarse ones from what each pass and copy reads and writes.
-7. **Both backends in every build.** `-Dvulkan=false` leaves Vulkan out, for systems without it, and then no naga is needed.
-8. **Explicit allocators and scoped logs**, as in zvkpu: `std.log.scoped(.zender_frame)`.
+6. **No barriers in the interface.** WebGPU places its own. A Vulkan backend places them from what each pass and copy reads and writes.
+7. **No dependencies.** What needs a library belongs in a backend, outside.
+8. **Explicit allocators and scoped logs:** `std.log.scoped(.zender_frame)`.
 
-## Libraries and tools
+## Tools
 
-| Library | License | Zig | Use it for |
+| Tool | License | Kind | Use it for |
 |---|---|---|---|
-| zvkpu | Apache-2.0 | 0.17.1 | both backends |
-| [wgpu-native](https://github.com/gfx-rs/wgpu-native) v29 | MIT or Apache-2.0 | C API | WebGPU, through zvkpu |
 | [naga-cli](https://github.com/gfx-rs/wgpu/tree/trunk/naga) 31.0.1 | MIT or Apache-2.0 | build tool | WGSL to SPIR-V |
 
 To read, not to depend on: [NoGraphicsAPI](https://github.com/sebbbi/NoGraphicsAPI) and its [Zig port](https://github.com/traeak/zig-nographicsapi), for a Vulkan layer built on GPU pointers; [zgpu](https://github.com/zig-gamedev/zgpu) for the portable one.

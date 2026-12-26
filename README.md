@@ -67,6 +67,7 @@ Needs Zig 0.17.1. Shaders for Vulkan need [naga](https://github.com/gfx-rs/wgpu/
 | `zig build test-leaks` | the tests again, with each allocation failing in turn: nothing may leak or crash |
 | `zig build docs` | API documentation, in `zig-out/docs` |
 | `zig build lint` | check the code against the standard. `-- --fix` formats it |
+| `-Dtarget=x86_64-windows-gnu`, `aarch64-macos`, `aarch64-linux-android`, `wasm32-wasi` | cross-compiles, tests included |
 | `-Dnaga=<path>` | a naga-cli of your own |
 | `-Dspirv=false` | leaves out the shaders for Vulkan, and with them naga |
 

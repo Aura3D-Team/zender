@@ -7,9 +7,10 @@ on:
 
 jobs:
   zig:
-    # The standard, the tests, and the Windows, Android and WebAssembly builds. aura3d has the tests that draw, with the backends.
+    # The standard, the tests on Linux and Windows, the macOS build, and the Android and WebAssembly builds. aura3d
+    # has the tests that draw, with the backends.
     uses: Aura3D-Team/aura3d/.github/workflows/zig.yml@main
     with:
       build-args: -Dnaga=/usr/local/bin/naga
-      targets: x86_64-windows-gnu aarch64-linux-android wasm32-wasi
+      targets: x86_64-windows-gnu aarch64-macos aarch64-linux-android wasm32-wasi
     secrets: inherit

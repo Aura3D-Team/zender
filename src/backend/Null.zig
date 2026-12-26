@@ -131,7 +131,7 @@ pub fn supports(self: *const Null, comptime feature: Capabilities.Feature) bool 
     return @field(self.options.supports, @tagName(feature));
 }
 
-pub fn supportsFormat(_: *const Null, _: TextureFormat, _: []const u8) bool {
+pub fn supportsFormat(_: *const Null, _: TextureFormat, _: TextureFormat.Use) bool {
     return true;
 }
 

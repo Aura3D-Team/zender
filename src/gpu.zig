@@ -145,8 +145,8 @@ pub fn Gpu(comptime Backend: type) type {
         }
 
         /// Whether shaders can sample or write the format, or passes draw into it.
-        pub fn supportsFormat(self: *const Self, format: TextureFormat, use: enum { sampled, storage, target }) bool {
-            return self.backend.supportsFormat(format, @tagName(use));
+        pub fn supportsFormat(self: *const Self, format: TextureFormat, use: TextureFormat.Use) bool {
+            return self.backend.supportsFormat(format, use);
         }
 
         // Resources

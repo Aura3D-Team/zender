@@ -32,6 +32,9 @@ pub const TextureFormat = enum {
     astc_4x4_unorm,
     astc_4x4_srgb,
 
+    /// What a GPU may do with a format, or not: see `gpu.supportsFormat`.
+    pub const Use = enum { sampled, storage, target };
+
     /// Texels per side of a block. 1 when the format is not compressed.
     pub fn blockSize(format: TextureFormat) u32 {
         return switch (format) {

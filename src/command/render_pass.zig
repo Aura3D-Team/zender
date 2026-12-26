@@ -48,7 +48,8 @@ pub fn RenderPass(comptime Backend: type) type {
 
         /// For the draws that follow. It must match the pass: formats, depth and samples.
         pub fn setPipeline(self: *Self, pipeline: Handle(.graphics_pipeline)) handles.Error!void {
-            if (pipeline == self.pipeline) return;
+            // `.none` is no pipeline: the error says so.
+            if (pipeline == self.pipeline and pipeline != Handle(.graphics_pipeline).none) return;
             self.native.setPipeline(try self.resources.get(pipeline));
             self.pipeline = pipeline;
         }
@@ -60,7 +61,7 @@ pub fn RenderPass(comptime Backend: type) type {
             group: Handle(.bind_group),
             offsets: []const u32,
         ) handles.Error!void {
-            if (offsets.len == 0 and group == self.groups[index]) return;
+            if (offsets.len == 0 and group == self.groups[index] and group != Handle(.bind_group).none) return;
             self.native.setBindGroup(index, try self.resources.get(group), offsets);
             self.groups[index] = if (offsets.len == 0) group else .none;
         }
@@ -73,7 +74,7 @@ pub fn RenderPass(comptime Backend: type) type {
             format: IndexFormat,
         ) handles.Error!void {
             const indices: Indices = .{ .buffer = buffer, .offset = offset, .format = format };
-            if (std.meta.eql(indices, self.indices)) return;
+            if (std.meta.eql(indices, self.indices) and buffer != Handle(.buffer).none) return;
             self.native.setIndexBuffer(try self.resources.get(buffer), offset, format);
             self.indices = indices;
         }
